@@ -32,7 +32,7 @@ def cabeza(b):
 def privada(a): p = [int(x) for x in a.split(".")]; return p[0] in (10, 127) or p[:2] == [192, 168] or (p[0] == 172 and 16 <= p[1] < 32)
 def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, di=print):
     ps = Ps4(cubos(), nivel); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((host, puerto)); s.setblocking(False); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
-    quien = cab = None; ult = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
+    quien = cab = None; ult = fuera = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
     while (t := time.perf_counter()) - t0 < seg and not para():
         while True:
             try: b, a = s.recvfrom(256)
@@ -40,8 +40,10 @@ def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, 
             h = cabeza(b)
             if h and privada(a[0]) and (quien in (None, a) or t - ult > .3):
                 if quien != a: di("Quest conectada", flush=True)
-                quien = a; cab = h; ult = t; nh += 1
-        if quien and t - ult < .3 and t >= sig: sig = max(sig + 1 / 30, t); fr += 2; cola.append((t + retraso / 1000, cab, fr))
+                quien = a; cab = h; ult = t; nh += 1; fl = h[2][0]; lv = fl >> 4 & 7
+                if lv and lv != ps.n: ps.n = lv; di(f"{t - t0:5.0f} s  BOTON: nivel {lv}", flush=True)
+                if fl & 1 and t > fuera: fuera = t + 5; cola.clear(); di(f"{t - t0:5.0f} s  BOTON: SALIDA pedida; 5 s sin imagen", flush=True)
+        if quien and t > fuera and t - ult < .3 and t >= sig: sig = max(sig + 1 / 30, t); fr += 2; cola.append((t + retraso / 1000, cab, fr))
         if cola and t >= cola[0][0]:
             _, h, f = cola.pop(0)
             for i in range(ps.draw(h[1], f, h[0])): s.sendto(ps.pkt(i), quien); env += 1

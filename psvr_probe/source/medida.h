@@ -29,7 +29,7 @@ static uint64_t md_tsc(void) { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a)
 #ifndef MD_BLK_US
 #define MD_BLK_US  90000000ull
 #endif
-#define MD_NAME    "T4a"
+#define MD_NAME    "T4b"
 #elif defined CADENA
 #define MD_N       18
 #define MD_BLK_US  10000000ull
@@ -332,7 +332,7 @@ static void md_summary(void)
         mw_s(": fotogramas="); mw_u(p->n); mw_s(" por_segundo="); md_dec(p->us ? (uint64_t)p->n * 100000000ull / p->us : 0);
         mw_s(" peor_us="); mw_u(p->max); mw_s(" mas_de_20ms="); mw_u(p->late20); mw_s(" mas_de_33ms="); mw_u(p->late33);
         mw_s(" nuestro_us="); md_dec(md_ns(p->own / n) / 10); mw_s(" nuestro_peor_us="); mw_u(md_ns(p->own_max) / 1000); mw_s(" espera_vblank_us="); mw_u(md_ns(p->vbl / n) / 1000); mw_c('\n');
-        full += i < MD_N && p->n >= 60;
+        full += i < MD_N && p->n >= (MD_BLK_US < 4000000 ? 40u : 60u);   // tramo de 2 s: el juego puede ir a 30
     }
     mw_s("    medida: sucesos="); mw_u(md_head); mw_s(" perdidos="); mw_u(md_ev_lost); mw_s(" vueltas_de_vigilancia="); mw_u(md_polls); mw_s(" etiquetas="); mw_u(md_nlab); mw_s(" imagenes="); mw_u(md_nimg);
     mw_s(" lineas_omitidas="); mw_u(md_skipped); mw_s(" texto_perdido="); mw_u(md_ram_lost); mw_s(" archivo="); mw_s(md_file == MDF_OK ? "SI" : md_file == MDF_BAD ? "ERROR" : md_writing() ? "ESCRIBIENDO" : "NO"); mw_c('\n');

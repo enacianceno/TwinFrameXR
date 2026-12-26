@@ -72,14 +72,16 @@ static const char *FS = "#version 320 es\nprecision highp float;uniform sampler2
     "void main(){if(m.w>.5){vec2 g=abs(fract(v*12.)-.5);float a=step(.47,max(g.x,g.y));o=vec4(lin(m.rgb)*(.15+.6*a),1);}else o=vec4(lin(texture(s,min(v*k.xy,k.zw)).rgb)*m.r,1);}";
 // La propia app coloca la imagen: para cada punto de la vista actual busca que punto de la imagen recibida le toca (solo giro).
 // La capa se entrega con la postura normal del refresco, como cualquier juego. "g": rejilla de prueba dibujada aqui, sin imagen.
-static const char *FW = "#version 320 es\nprecision highp float;uniform sampler2D s,s2;uniform vec4 f;uniform mat3 R;uniform vec4 uvk;uniform vec4 k,k2,z2;uniform vec4 g;uniform vec4 mk;in vec2 v;out vec4 o;"
+static const char *FW = "#version 320 es\nprecision highp float;uniform sampler2D s,s2;uniform vec4 f;uniform mat3 R;uniform vec4 uvk;uniform vec4 k,k2,z2;uniform vec4 g;uniform vec4 mk;uniform vec2 wh;in vec2 v;out vec4 o;"
     "vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}"
+    // Fuera del circulo que dibuja el juego no hay imagen: se prolonga el borde, suavizado y cada vez mas oscuro, en vez de negro de golpe.
+    "vec3 rim(vec2 r,float R){vec3 c=vec3(0);float a=atan(r.y,r.x);for(int i=-3;i<=3;i++){float b=a+float(i)*.035;c+=texture(s,min((uvk.zw+vec2(cos(b),sin(b))*R/wh)*k.xy,k.zw)).rgb;}return c/7.*mix(1.,.25,smoothstep(0.,.35,(length(r)-R)/wh.y));}"
     "void main(){vec3 d=R*vec3(mix(f.x,f.y,v.x),mix(f.z,f.w,v.y),-1.);vec3 c=vec3(0);"
     "if(g.x>.5){float a=degrees(atan(d.x,-d.z)),b=degrees(atan(d.y,length(d.xz)));vec2 q=abs(fract(vec2(a,b)/10.+.5)-.5)*10.;vec2 id=floor(vec2(a,b)/10.);c=vec3(fract(id.x*.37+id.y*.21),fract(id.x*.61+.3),fract(id.y*.43+.5))*.5;if(min(q.x*cos(radians(b)),q.y)<.4)c=vec3(1);}"
-    "else if(d.z<0.){vec2 p=vec2(d.x,-d.y)/-d.z*uvk.xy+uvk.zw;if(p.x>=0.&&p.x<=1.&&p.y>=0.&&p.y<=1.){vec2 w=(p-z2.xy)/z2.zw;"
+    "else if(d.z<-.05){vec2 p=vec2(d.x,-d.y)/-d.z*uvk.xy+uvk.zw;vec2 e=(p-uvk.zw)*wh;float Q=min(wh.y*.5,wh.x*min(uvk.z,1.-uvk.z))-14.;if(length(e)>wh.y*.5-14.||p.x<0.||p.x>1.)c=rim(e,Q);else if(p.x>=0.&&p.x<=1.&&p.y>=0.&&p.y<=1.){vec2 w=(p-z2.xy)/z2.zw;"
     "if(z2.z>0.&&w.x>=0.&&w.x<=1.&&w.y>=0.&&w.y<=1.)c=texture(s2,min(w*k2.xy,k2.zw)).rgb;else c=texture(s,min(p*k.xy,k.zw)).rgb;}}"
     "vec2 e=abs(v-vec2(.5,.62));if(mk.a>.5&&max(e.x,e.y)<.02)c=mk.rgb;o=vec4(lin(c),1);}";
-static GLuint g_warp; static GLint w_f, w_R, w_uv, w_k, w_k2, w_z2, w_g, w_mk;
+static GLuint g_warp; static GLint w_f, w_R, w_uv, w_k, w_k2, w_z2, w_g, w_mk, w_wh;
 static GLuint g_prog, g_fbo, g_tex[2][2]; static GLint u_r, u_k, u_m;
 static void gl_init()
 {
@@ -88,7 +90,7 @@ static void gl_init()
     u_r = glGetUniformLocation(g_prog, "r"); u_k = glGetUniformLocation(g_prog, "k"); u_m = glGetUniformLocation(g_prog, "m");
     g_warp = glCreateProgram(); glAttachShader(g_warp, sh(GL_VERTEX_SHADER, VS)); glAttachShader(g_warp, sh(GL_FRAGMENT_SHADER, FW)); glLinkProgram(g_warp); glUseProgram(g_warp);
     glUniform1i(glGetUniformLocation(g_warp, "s"), 0); glUniform1i(glGetUniformLocation(g_warp, "s2"), 1); glUniform4f(glGetUniformLocation(g_warp, "r"), 0, 0, 1, 1);
-    w_f = glGetUniformLocation(g_warp, "f"); w_R = glGetUniformLocation(g_warp, "R"); w_uv = glGetUniformLocation(g_warp, "uvk"); w_k = glGetUniformLocation(g_warp, "k"); w_k2 = glGetUniformLocation(g_warp, "k2"); w_z2 = glGetUniformLocation(g_warp, "z2"); w_g = glGetUniformLocation(g_warp, "g"); w_mk = glGetUniformLocation(g_warp, "mk");
+    w_f = glGetUniformLocation(g_warp, "f"); w_R = glGetUniformLocation(g_warp, "R"); w_uv = glGetUniformLocation(g_warp, "uvk"); w_k = glGetUniformLocation(g_warp, "k"); w_k2 = glGetUniformLocation(g_warp, "k2"); w_z2 = glGetUniformLocation(g_warp, "z2"); w_g = glGetUniformLocation(g_warp, "g"); w_wh = glGetUniformLocation(g_warp, "wh"); w_mk = glGetUniformLocation(g_warp, "mk");
     glGenFramebuffers(1, &g_fbo); glGenTextures(4, &g_tex[0][0]); GLuint va; glGenVertexArrays(1, &va); glBindVertexArray(va);
     for (int i = 0; i < 4; i++) { glBindTexture(GL_TEXTURE_2D, g_tex[i / 2][i % 2]); glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, RX_W, RX_H); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); }
 }
@@ -105,13 +107,26 @@ static void draw_warp(const rx_img *f, int e, const float *tan4, const float *qi
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
     float x = q[0], y = q[1], z = q[2], w = q[3], M[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y) };
-    glUseProgram(g_warp); glUniform4fv(w_f, 1, tan4); glUniformMatrix3fv(w_R, 1, GL_FALSE, M); glUniform4f(w_uv, uv[0], uv[1], uv[2], uv[3]); glUniform4f(w_g, grid, 0, 0, 0); glUniform4fv(w_mk, 1, mk);
+    glUseProgram(g_warp); glUniform4fv(w_f, 1, tan4); glUniformMatrix3fv(w_R, 1, GL_FALSE, M); glUniform4f(w_uv, uv[0], uv[1], uv[2], uv[3]); glUniform2f(w_wh, f->w ? (float)f->w : 1152.f, f->h ? (float)f->h : 1296.f); glUniform4f(w_g, grid, 0, 0, 0); glUniform4fv(w_mk, 1, mk);
     if (!grid) {
         const cad_zone *c = &f->g.z[0], *c2 = &f->g.z[1]; glUniform4f(w_k, (float)c->nx / RX_W, (float)c->ny / RX_H, (c->nx - .5f) / RX_W, (c->ny - .5f) / RX_H);
         if (f->g.nz > 1) { glUniform4f(w_k2, (float)c2->nx / RX_W, (float)c2->ny / RX_H, (c2->nx - .5f) / RX_W, (c2->ny - .5f) / RX_H); glUniform4f(w_z2, (float)c2->x0 / f->w, (float)c2->y0 / f->h, (float)c2->nx * c2->step / f->w, (float)c2->ny * c2->step / f->h); } else glUniform4f(w_z2, 0, 0, 0, 0);
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, g_tex[e][1]); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, g_tex[e][0]);
     }
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+// Prediccion del giro mas alla de lo que da la Quest: velocidad de las ultimas posturas y parte de la aceleracion. Elegida con giros reales
+// grabados (diag1 y diag2): a 100 ms el error al girar deprisa baja de 14 a 3,7 grados (5 % peor). h: posturas a refrescos seguidos, la 0 es la ultima.
+static void q_mul(const float *a, const float *b, float *o)
+{ float r[4] = { a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] }; memcpy(o, r, sizeof r); }
+static void q_vel(const float *a, const float *b, float ms, float *v)   // de b a a, radianes por ms, ejes del mundo
+{ float i[4] = { -b[0], -b[1], -b[2], b[3] }, d[4]; q_mul(a, i, d); float s = d[3] < 0 ? -1.f : 1.f, n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), k = n > 1e-7f ? 2 * atan2f(n, s * d[3]) / n : 2.f; for (int j = 0; j < 3; j++) v[j] = s * d[j] * k / ms; }
+static void q_ahead(const float h[5][4], float dt, float ms, float *o)
+{
+    float v[3], u[3], w[3], n = 0; q_vel(h[0], h[2], 2 * dt, v); q_vel(h[2], h[4], 2 * dt, u);
+    for (int j = 0; j < 3; j++) { w[j] = v[j] * ms * .9f + (v[j] - u[j]) / (2 * dt) * ms * ms * .15f; n += w[j] * w[j]; }
+    n = sqrtf(n); if (n > 1.2f) { for (float &x : w) x *= 1.2f / n; n = 1.2f; }                    // 70 grados como mucho
+    float s = n > 1e-6f ? sinf(n / 2) / n : .5f, d[4] = { w[0] * s, w[1] * s, w[2] * s, cosf(n / 2) }; q_mul(d, h[0], o);
 }
 static XrVector3f turn(const float *q, float x)     // x metros a la derecha, girado por q
 { return { x * (1 - 2 * (q[1] * q[1] + q[2] * q[2])), x * 2 * (q[0] * q[1] + q[2] * q[3]), x * 2 * (q[0] * q[2] - q[1] * q[3]) }; }
@@ -184,9 +199,9 @@ void android_main(android_app *app)
         // salir: A o X durante 2 s
         XrActiveActionSet aa{x.as, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &aa}; xrSyncActions(x.s, &si); XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, x.exit}; XrActionStateBoolean ab{XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
         if (ab.isActive && ab.currentState) { if (!hold) hold = t; if (t - hold > 2000000) exit_until = t + 1000000; } else hold = 0;
-        // nitidez: cada pulsacion de B o Y pasa 2 -> 3 -> 1 -> 2
-        static uint32_t want = 2; static bool was = false; gi.action = x.lvl; ab = {XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
-        bool press = ab.isActive && ab.currentState; if (press && !was) { want = want % 3 + 1; LOG("nivel pedido %u", want); } was = press;
+        // nitidez: cada pulsacion de B o Y pasa automatico -> 4 -> 3 -> 2 -> 1 -> automatico
+        static uint32_t want = 0; static bool was = false; gi.action = x.lvl; ab = {XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
+        bool press = ab.isActive && ab.currentState; if (press && !was) { want = want ? want - 1 : 4; LOG("nivel pedido %u", want); } was = press;
         // cabeza: donde estara al mostrarse este refresco
         XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION}; xrLocateSpace(x.view, x.local, show, &loc); bool ok = loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
         float hq[4] = { loc.pose.orientation.x, loc.pose.orientation.y, loc.pose.orientation.z, loc.pose.orientation.w };
@@ -198,8 +213,11 @@ void android_main(android_app *app)
         // 0: la Quest coloca la imagen antigua; 1: igual sin adelanto; 2: como 0 con rejilla propia; 3: la coloca la app; 4: rejilla propia con la vista normal (control)
         XrViewLocateInfo vl{XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, show, x.local}; XrViewState vs{XR_TYPE_VIEW_STATE}; XrView vw[2] = { {XR_TYPE_VIEW}, {XR_TYPE_VIEW} }; uint32_t nv = 0; bool vok = XR_SUCCEEDED(xrLocateViews(x.s, &vl, &vs, 2, &nv, vw)) && nv == 2 && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
         // A la PS4 se le pide la vista de cuando la imagen se vaya a ensenar, no la de ahora: lo que falle lo corrige la Quest.
-        float pq[4] = { hq[0], hq[1], hq[2], hq[3] }; double lead = ema - (show / 1000 - (double)t) / 1000; if (lead > 80) lead = 80;
-        if (ok && lead > 1 && mode != 1) { XrSpaceLocation l2{XR_TYPE_SPACE_LOCATION}; if (XR_SUCCEEDED(xrLocateSpace(x.view, x.local, show + (XrTime)(lead * 1e6), &l2)) && (l2.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) { pq[0] = l2.pose.orientation.x; pq[1] = l2.pose.orientation.y; pq[2] = l2.pose.orientation.z; pq[3] = l2.pose.orientation.w; } }
+        float pq[4] = { hq[0], hq[1], hq[2], hq[3] }; double lead = ema - (show / 1000 - (double)t) / 1000; if (lead > 130) lead = 130;
+        static float hist[5][4]; static XrTime hshow; static int nh = 0;      // posturas de los ultimos 5 refrescos
+        double gap = hshow ? (double)(show - hshow) * 1e-6 : 0; if (!ok || gap < 5 || gap > 20) nh = 0;
+        if (ok) { memmove(hist[1], hist[0], sizeof hist[0] * 4); memcpy(hist[0], hq, sizeof hq); nh++; } hshow = show;
+        if (ok && lead > 1 && nh >= 5) q_ahead(hist, (float)gap, (float)lead, pq);
         if (ok && x.focus && g_sock >= 0) {
             cad_head_pkt h; pthread_mutex_lock(&g_mx); rx_head(&g_rx, &h, ++seq, t, pq, (t < exit_until ? CAD_F_EXIT : 0) | want << 4, lat); pthread_mutex_unlock(&g_mx);
             sendto(g_sock, &h, sizeof h, 0, (sockaddr *)&g_ps4, sizeof g_ps4);

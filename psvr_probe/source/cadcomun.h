@@ -8,7 +8,7 @@
 #define CAD_KEY    0x5133535032353132ull   // evita paquetes ajenos por error; no es seguridad: solo red local
 #define CAD_MAGIC_H 0x31485150u            // "PQH1" Quest -> PS4
 #define CAD_MAGIC_F 0x31465150u            // "PQF1" PS4 -> Quest
-#define CAD_LEVELS 3                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324)
+#define CAD_LEVELS 4                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324); 4: 1/8 y centro de 288x320 sin reducir
 #define CAD_BLKS   160u                    // bloques por paquete: 1280 bytes
 #define CAD_ROWS   256
 #define CAD_MAXBLK 16384
@@ -37,10 +37,10 @@ static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const f
     g->level = level; g->w = w; g->h = h; g->nrows = g->nblk = 0;
     if (level < 1 || level > CAD_LEVELS || w < 16 || h < 16 || w > 2048 || h > 2048) return false;
     uint32_t st = level == 3 ? 4 : 8;
-    g->nz = level == 2 ? 2 : 1;
+    g->nz = level == 2 || level == 4 ? 2 : 1; uint32_t cd = level == 4 ? 4 : 3, cs = level == 4 ? 1 : 2;
     g->z[0].x0 = 0; g->z[0].y0 = 0; g->z[0].step = (uint16_t)st; g->z[0].nx = (uint16_t)(w / st); g->z[0].ny = (uint16_t)(h / st);
-    uint32_t cw = (w / 3) & ~15u, ch = (h / 3) & ~15u;
-    g->z[1].x0 = (uint16_t)(((w - cw) / 2) & ~7u); g->z[1].y0 = (uint16_t)(((h - ch) / 2) & ~7u); g->z[1].step = 2; g->z[1].nx = (uint16_t)(cw / 2); g->z[1].ny = (uint16_t)(ch / 2);
+    uint32_t cw = (w / cd) & ~15u, ch = (h / cd) & ~15u;
+    g->z[1].x0 = (uint16_t)(((w - cw) / 2) & ~7u); g->z[1].y0 = (uint16_t)(((h - ch) / 2) & ~7u); g->z[1].step = (uint16_t)cs; g->z[1].nx = (uint16_t)(cw / cs); g->z[1].ny = (uint16_t)(ch / cs);
     for (uint32_t e = 0; e < 2; e++) for (uint32_t k = 0; k < g->nz; k++) {
         const cad_zone *z = &g->z[k]; uint32_t bw = (z->nx + 3u) / 4, bh = (z->ny + 3u) / 4; float cx = uv[e * 4 + 2] * (float)w, cy = uv[e * 4 + 3] * (float)h, r = (float)h * 0.5f + 2.f;
         for (uint32_t j = 0; j < bh; j++) {

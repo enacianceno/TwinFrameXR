@@ -9,7 +9,7 @@ Tiene dos partes:
 - **Plugin para la PS4** (`psvr_probe`, en C). Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la reduce y la comprime en el procesador y la envía por UDP (puerto 9777).
 - **App para la Quest** (`quest_cadena`, en C++ con OpenXR). Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba y devuelve a la PS4 el giro de la cabeza.
 
-Versión de este código: **v1.27**.
+Versión de este código: **v1.28**.
 
 ## Estado: experimental
 
@@ -25,6 +25,7 @@ Funciona, pero es un prototipo hecho y probado por una sola persona con un solo 
 | Versión | Prueba real en la consola | Resultado |
 |---|---|---|
 | v1.27 | T4a, 25-12-2026 | Misión jugada con imagen en vivo; 25,5 imágenes por segundo en la Quest |
+| v1.28 | T4b, 25-12-2026 | Misión jugada; 28,7 imágenes por segundo y centro más nítido |
 
 Los detalles están en [docs/VERSIONES.md](docs/VERSIONES.md). Ningún otro modelo de consola, firmware, visor o juego está probado.
 

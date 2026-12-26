@@ -100,7 +100,9 @@ static void gpu_exec(int doit)           // doit=0: solo mirar y sumar lo que co
     if (hit && gpu_mode == GM_SRC) ((uint64_t *)(gpu_mem_a + GJ_SRC))[7000] = 0;
     gpu_rd = gpu_next; *(volatile uint32_t *)gpu_rp = gpu_rd; gpu_total += bytes;
 }
-static void gpu_step(void) { if (gpu_pend && clock_us >= gpu_due) { gpu_exec(1); gpu_pend = 0; } }
+static volatile uint32_t gpu_lk; static void gpu_take(void) { while (__atomic_exchange_n(&gpu_lk, 1, __ATOMIC_ACQUIRE)) { } } static void gpu_give(void) { __atomic_store_n(&gpu_lk, 0, __ATOMIC_RELEASE); }   // la llaman varios hilos de verdad
+static void gpu_step1(void) { if (gpu_pend && clock_us >= gpu_due) { gpu_pend = 0; gpu_exec(1); } }
+static void gpu_step(void) { gpu_take(); gpu_step1(); gpu_give(); }
 static uint64_t gpu_map(ARGS)
 {
     (void)f; gpu_maps++;
@@ -111,15 +113,16 @@ static uint64_t gpu_map(ARGS)
     if (gpu_busy >> a & 1) return 0x80d170ffull;
     gpu_ring = c; gpu_size = (uint32_t)d; gpu_rp = e; gpu_rd = 0; return gpu_vq = a * 8 + b + 1;
 }
-static uint64_t gpu_ding(uint64_t b)
+static uint64_t gpu_ding1(uint64_t b)
 {
-    gpu_step(); gpu_jobs++;
+    gpu_step1(); gpu_jobs++;
     if (gpu_pend) gpu_bad++;               // nunca dos en vuelo
     if (b >= gpu_size) { gpu_bad++; return 0; }
     gpu_next = (uint32_t)b; gpu_t = clock_us; gpu_exec(0); bool hit = gpu_mode && gpu_jobs == gpu_at;
     if (gpu_mode == GM_SLOW && gpu_jobs >= gpu_at) gpu_us = 9500;
     gpu_due = hit && gpu_mode == GM_HANG ? ~0ull : clock_us + (hit && gpu_mode == GM_LATE ? 40000 : gpu_us + 10); gpu_pend = 1; return 0;
 }
+static uint64_t gpu_ding(uint64_t b) { gpu_take(); uint64_t r = gpu_ding1(b); gpu_give(); return r; }
 static uint64_t s7(ARGS) { if (gpu_on && gpu_vq && a == gpu_vq) return gpu_ding(b); return MIX(2007); }
 static uint64_t s9(ARGS) { if (gpu_on) return gpu_map(a, b, c, d, e, f); return MIX(2009); }
 SF(0) SF(1) SF(2) SF(3) SF(4) SF(5) SF(6) SF(8) SF(10) SF(11) SF(12) SF(13) SF(14) SF(15) SF(16)

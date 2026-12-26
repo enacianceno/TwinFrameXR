@@ -25,8 +25,8 @@
 
 #define PLUGIN_NAME "psvr_probe"
 #ifdef PARTIDA
-#define PLUGIN_VER  "1.27"
-#define VER_TAG     "v127"
+#define PLUGIN_VER  "1.28"
+#define VER_TAG     "v128"
 #elif defined CADENA
 #define PLUGIN_VER  "1.26"
 #define VER_TAG     "v126"
@@ -71,7 +71,7 @@ attr_public const char *g_pluginDesc = "Anota llamadas a libSceHmd; con spoof=1 
 attr_public const char *g_pluginAuth = "psvrquest";
 attr_public uint32_t g_pluginVersion = 
 #ifdef PARTIDA
-    0x00001270; // 1.27
+    0x00001280; // 1.28
 #elif defined CADENA
     0x00001260; // 1.26
 #else

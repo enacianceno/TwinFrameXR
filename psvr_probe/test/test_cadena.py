@@ -84,21 +84,22 @@ def mean(v): return sum(v) / len(v) if v else float("nan")
 s = new(1); d = s.d; g = [d.k_at(x, y, IW) for x, y in ((0, 0), (5, 3), (129, 77), (1151, 1295), (640, 512), (333, 999))]; check("direccion de cada punto igual que la que ordeno las imagenes reales", g == [int(DIR[y, x]) for x, y in ((0, 0), (5, 3), (129, 77), (1151, 1295), (640, 512), (333, 999))], g)
 rr = random.Random(3); check("y en 20 000 puntos al azar", all(d.k_at(x, y, IW) == DIR[y, x] for x, y in ((rr.randrange(IW), rr.randrange(IH)) for _ in range(20000))))
 o3 = (C.c_uint32 * 3)(); f8 = (C.c_float * 8)(*UVR); d.k_geo.argtypes = [C.c_uint32] * 3 + [C.c_void_p, C.c_void_p]; geo = {}
-for l in (1, 2, 3): assert d.k_geo(l, IW, IH, f8, o3); geo[l] = list(o3)
+for l in (1, 2, 3, 4): assert d.k_geo(l, IW, IH, f8, o3); geo[l] = list(o3)
 check("niveles: menos bloques que el maximo y ninguna fila mas ancha que la memoria de trabajo", all(v[0] < 16384 and v[1] <= 256 and v[2] <= 128 for v in geo.values()), geo)
 print("bloques por nivel", geo, "Mbit/s a 30:", {l: round((v[0] * 8 + (v[0] + 159) // 160 * 154) * 8 * 30 / 1e6, 1) for l, v in geo.items()})
-check("nivel o tamano imposible: se rechaza", not d.k_geo(0, IW, IH, f8, o3) and not d.k_geo(4, IW, IH, f8, o3) and not d.k_geo(1, 8, 8, f8, o3) and not d.k_geo(1, 5000, 1296, f8, o3))
+check("nivel o tamano imposible: se rechaza", not d.k_geo(0, IW, IH, f8, o3) and not d.k_geo(5, IW, IH, f8, o3) and not d.k_geo(1, 8, 8, f8, o3) and not d.k_geo(1, 5000, 1296, f8, o3))
 R0 = Rx(); d.k_enc.restype = U; d.k_enc.argtypes = [C.c_char_p]; R0.d.r_dec.argtypes = [U, C.c_char_p]
+def techo(im): return np.vstack([np.hstack([codec(im[y:y + 4, x:x + 4, :3].reshape(16, 3)).reshape(4, 4, 3) for x in range(0, im.shape[1], 4)]) for y in range(0, im.shape[0], 4)])
 def codec(px): b = C.create_string_buffer(64); R0.d.r_dec(d.k_enc(px.astype(np.uint8).tobytes()), b); return np.frombuffer(b.raw, np.uint8).reshape(16, 4)[:, :3].astype(int)
 e1 = max(np.abs(codec(np.tile(c, (16, 1))) - c).max() for c in np.random.default_rng(1).integers(0, 256, (300, 3))); check("color liso: error de 5 como mucho", e1 <= 5, e1)
 ra = np.linspace(0, 255, 16)[:, None] * [1, .5, 0] + [0, 60, 255 * 0]; rb = ra.copy(); rb[:, 2] = 255 - ra[:, 0]; check("degradados, tambien con canales opuestos", np.abs(codec(ra) - ra).max() < 50 and np.abs(codec(rb) - rb).max() < 50, (np.abs(codec(ra) - ra).max(), np.abs(codec(rb) - rb).max()))
 from PIL import Image
-for l in (1, 2, 3):
+for l in (1, 2, 3, 4):
     c = Chain(); c.play(.3); c.nv = 1 << 62
     for _ in range(12): c.d.k_setlevel(l); c.frame()
     ref = real(0).astype(float); im = c.rx.img(0); st = 4 if l == 3 else 8; box = ref[:im.shape[0] * st, :im.shape[1] * st].reshape(im.shape[0], st, im.shape[1], st, 3).mean((1, 3)); q = psnr(im, box)
     full = np.asarray(Image.fromarray(im).resize((IW, IH), Image.BILINEAR)).copy()
-    if c.rx.d.r_n(7) == 2: z = np.asarray(Image.fromarray(c.rx.img(0, 1)).resize((384, 432), Image.BILINEAR)); full[432:864, 384:768] = z
+    if c.rx.d.r_n(7) in (2, 4): k = c.rx.img(0, 1); cw, ch = (288, 320) if l == 4 else (384, 432); x0, y0 = (IW - cw) // 2 & ~7, (IH - ch) // 2 & ~7; full[y0:y0 + ch, x0:x0 + cw] = np.asarray(Image.fromarray(k).resize((cw, ch), Image.BILINEAR)); qz = [psnr(np.asarray(Image.fromarray(c.rx.img(e, 1)).resize((cw, ch), Image.BILINEAR)), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)]; print("centro nivel", l, "dB", [round(x, 1) for x in qz]); top = [psnr(techo(real(e)[y0:y0 + ch, x0:x0 + cw]), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)] if l == 4 else [20, 20]; print("maximo del compresor", [round(x, 1) for x in top]); check("centro en su sitio y de cada ojo; en el nivel 4, tan bueno como permite el compresor", all(a > b - .1 for a, b in zip(qz, top)), (qz, top))
     Image.fromarray(full).save(TMP + f"/cad_nivel{l}.png"); mir = [psnr(c.rx.img(e), real(e)[:im.shape[0] * st, :im.shape[1] * st].reshape(im.shape[0], st, im.shape[1], st, 3).mean((1, 3))) for e in (0, 1)]
     check(f"nivel {l}: la imagen que llega a la Quest es la de la escena, cada ojo la suya", c.rx.d.r_n(7) == l and min(mir) > 22, (c.rx.d.r_n(7), mir))
 # === PARTE 1: prueba completa de 184 s, WiFi normal
