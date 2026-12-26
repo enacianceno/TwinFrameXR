@@ -1,0 +1,249 @@
+// TwinFrameXR. Copyright (C) 2026 OneLunchMan. SPDX-License-Identifier: GPL-3.0-only
+// App de la Quest para la cadena minima (hito 1). Muestra cada ojo con el campo de vision que uso el juego y con la postura con que lo dibujo:
+// el sistema de la Quest corrige el giro que haya habido desde entonces. Envia el giro de la cabeza a la PS4 en cada refresco.
+// Solo habla con la direccion de la PS4 en la red local. Guarda medida.csv en su propia carpeta. Boton A o X, 2 segundos: salir de la VR del juego.
+#include <android/log.h>
+#include <android_native_app_glue.h>
+#include <EGL/egl.h>
+#include <GLES3/gl32.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#define XR_USE_PLATFORM_ANDROID
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#include <jni.h>
+#include "openxr.h"
+#include "openxr_platform.h"
+#include "receptor.h"
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "PS4QuestVR", __VA_ARGS__)
+#define XC(x) do { XrResult r_ = (x); if (XR_FAILED(r_)) LOG("ERROR %d en %s", (int)r_, #x); } while (0)
+static uint64_t now_us() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+
+// --- red ---
+static rx_state g_rx; static rx_img *g_new, *g_draw, *g_tmp; static bool g_fresh; static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
+static int g_sock = -1; static sockaddr_in g_ps4; static std::atomic<bool> g_run{true}; static std::atomic<uint64_t> g_last_rx{0};
+static void *net_loop(void *)
+{
+    static uint8_t b[2048];
+    while (g_run) {
+        sockaddr_in a{}; socklen_t l = sizeof a; ssize_t n = recvfrom(g_sock, b, sizeof b, 0, (sockaddr *)&a, &l); uint64_t t = now_us();   // espera 2 ms como mucho
+        if (n >= 0 && a.sin_addr.s_addr != g_ps4.sin_addr.s_addr) continue;
+        pthread_mutex_lock(&g_mx);
+        int k = n > 0 ? rx_packet(&g_rx, b, (int32_t)n, t, g_tmp) : 0;
+        if (n > 0) g_last_rx = t;
+        if (!k) k = rx_tick(&g_rx, t, g_tmp);
+        if (k) { rx_img *x = g_new; g_new = g_tmp; g_tmp = x; g_fresh = true; }
+        pthread_mutex_unlock(&g_mx);
+    }
+    return nullptr;
+}
+static bool net_open(const char *dir)
+{
+    // Sin ip.txt en la carpeta interna no se envia nada a nadie: no hay direccion por defecto.
+    char ip[64] = "", p[512]; snprintf(p, sizeof p, "%s/ip.txt", dir ? dir : ""); if (FILE *f = fopen(p, "r")) { if (fscanf(f, "%63s", ip) != 1) ip[0] = 0; fclose(f); }
+    LOG("destino: %s (%s)", ip[0] ? ip : "NINGUNO", p); if (!ip[0]) return false;
+    g_ps4.sin_family = AF_INET; g_ps4.sin_port = htons(CAD_PORT); if (inet_pton(AF_INET, ip, &g_ps4.sin_addr) != 1) return false;
+    g_sock = socket(AF_INET, SOCK_DGRAM, 0); if (g_sock < 0) return false;
+    int big = 4 << 20; setsockopt(g_sock, SOL_SOCKET, SO_RCVBUF, &big, sizeof big); timeval tv{0, 2000}; setsockopt(g_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    int tos = 0xB8; setsockopt(g_sock, IPPROTO_IP, IP_TOS, &tos, sizeof tos);      // prioridad de video en el WiFi, si se respeta
+    pthread_t h; return pthread_create(&h, nullptr, net_loop, nullptr) == 0;
+}
+static void wifi_fast(android_app *app)            // WiFi en modo de poco retraso mientras la app esta abierta
+{
+    JNIEnv *e; app->activity->vm->AttachCurrentThread(&e, nullptr);
+    jclass c = e->GetObjectClass(app->activity->clazz); jobject w = e->CallObjectMethod(app->activity->clazz, e->GetMethodID(c, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;"), e->NewStringUTF("wifi"));
+    if (e->ExceptionCheck() || !w) { e->ExceptionClear(); return; }
+    jobject k = e->CallObjectMethod(w, e->GetMethodID(e->GetObjectClass(w), "createWifiLock", "(ILjava/lang/String;)Landroid/net/wifi/WifiManager$WifiLock;"), 4, e->NewStringUTF("ps4questvr"));
+    if (e->ExceptionCheck() || !k) { e->ExceptionClear(); LOG("sin bloqueo de WiFi"); return; }
+    e->CallVoidMethod(k, e->GetMethodID(e->GetObjectClass(k), "acquire", "()V")); if (e->ExceptionCheck()) e->ExceptionClear(); else LOG("WiFi de poco retraso: pedido"); e->NewGlobalRef(k);
+}
+// --- dibujo ---
+static const char *VS = "#version 320 es\nuniform vec4 r;out vec2 v;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);v=p;gl_Position=vec4(mix(r.xy,r.zw,p)*2.-1.,0,1);}";
+static const char *FS = "#version 320 es\nprecision highp float;uniform sampler2D s;uniform vec4 k;uniform vec4 m;in vec2 v;out vec4 o;"
+    "vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}"
+    "void main(){if(m.w>.5){vec2 g=abs(fract(v*12.)-.5);float a=step(.47,max(g.x,g.y));o=vec4(lin(m.rgb)*(.15+.6*a),1);}else o=vec4(lin(texture(s,min(v*k.xy,k.zw)).rgb)*m.r,1);}";
+// La propia app coloca la imagen: para cada punto de la vista actual busca que punto de la imagen recibida le toca (solo giro).
+// La capa se entrega con la postura normal del refresco, como cualquier juego. "g": rejilla de prueba dibujada aqui, sin imagen.
+static const char *FW = "#version 320 es\nprecision highp float;uniform sampler2D s,s2;uniform vec4 f;uniform mat3 R;uniform vec4 uvk;uniform vec4 k,k2,z2;uniform vec4 g;uniform vec4 mk;in vec2 v;out vec4 o;"
+    "vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}"
+    "void main(){vec3 d=R*vec3(mix(f.x,f.y,v.x),mix(f.z,f.w,v.y),-1.);vec3 c=vec3(0);"
+    "if(g.x>.5){float a=degrees(atan(d.x,-d.z)),b=degrees(atan(d.y,length(d.xz)));vec2 q=abs(fract(vec2(a,b)/10.+.5)-.5)*10.;vec2 id=floor(vec2(a,b)/10.);c=vec3(fract(id.x*.37+id.y*.21),fract(id.x*.61+.3),fract(id.y*.43+.5))*.5;if(min(q.x*cos(radians(b)),q.y)<.4)c=vec3(1);}"
+    "else if(d.z<0.){vec2 p=vec2(d.x,-d.y)/-d.z*uvk.xy+uvk.zw;if(p.x>=0.&&p.x<=1.&&p.y>=0.&&p.y<=1.){vec2 w=(p-z2.xy)/z2.zw;"
+    "if(z2.z>0.&&w.x>=0.&&w.x<=1.&&w.y>=0.&&w.y<=1.)c=texture(s2,min(w*k2.xy,k2.zw)).rgb;else c=texture(s,min(p*k.xy,k.zw)).rgb;}}"
+    "vec2 e=abs(v-vec2(.5,.62));if(mk.a>.5&&max(e.x,e.y)<.02)c=mk.rgb;o=vec4(lin(c),1);}";
+static GLuint g_warp; static GLint w_f, w_R, w_uv, w_k, w_k2, w_z2, w_g, w_mk;
+static GLuint g_prog, g_fbo, g_tex[2][2]; static GLint u_r, u_k, u_m;
+static void gl_init()
+{
+    auto sh = [](GLenum k, const char *s) { GLuint x = glCreateShader(k); glShaderSource(x, 1, &s, nullptr); glCompileShader(x); GLint ok; glGetShaderiv(x, GL_COMPILE_STATUS, &ok); if (!ok) { char l[512]; glGetShaderInfoLog(x, 512, nullptr, l); LOG("SHADER %s", l); } return x; };
+    g_prog = glCreateProgram(); glAttachShader(g_prog, sh(GL_VERTEX_SHADER, VS)); glAttachShader(g_prog, sh(GL_FRAGMENT_SHADER, FS)); glLinkProgram(g_prog);
+    u_r = glGetUniformLocation(g_prog, "r"); u_k = glGetUniformLocation(g_prog, "k"); u_m = glGetUniformLocation(g_prog, "m");
+    g_warp = glCreateProgram(); glAttachShader(g_warp, sh(GL_VERTEX_SHADER, VS)); glAttachShader(g_warp, sh(GL_FRAGMENT_SHADER, FW)); glLinkProgram(g_warp); glUseProgram(g_warp);
+    glUniform1i(glGetUniformLocation(g_warp, "s"), 0); glUniform1i(glGetUniformLocation(g_warp, "s2"), 1); glUniform4f(glGetUniformLocation(g_warp, "r"), 0, 0, 1, 1);
+    w_f = glGetUniformLocation(g_warp, "f"); w_R = glGetUniformLocation(g_warp, "R"); w_uv = glGetUniformLocation(g_warp, "uvk"); w_k = glGetUniformLocation(g_warp, "k"); w_k2 = glGetUniformLocation(g_warp, "k2"); w_z2 = glGetUniformLocation(g_warp, "z2"); w_g = glGetUniformLocation(g_warp, "g"); w_mk = glGetUniformLocation(g_warp, "mk");
+    glGenFramebuffers(1, &g_fbo); glGenTextures(4, &g_tex[0][0]); GLuint va; glGenVertexArrays(1, &va); glBindVertexArray(va);
+    for (int i = 0; i < 4; i++) { glBindTexture(GL_TEXTURE_2D, g_tex[i / 2][i % 2]); glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, RX_W, RX_H); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); }
+}
+// La imagen de la PS4 empieza por arriba y OpenGL por abajo: el rectangulo va invertido en vertical.
+static void draw_zone(const rx_img *f, int e, int z)
+{
+    const cad_zone *q = &f->g.z[z]; float W = f->w, H = f->h, x0 = q->x0 / W, x1 = (q->x0 + q->nx * q->step) / W, y0 = q->y0 / H, y1 = (q->y0 + q->ny * q->step) / H;
+    glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glUniform4f(u_r, x0, 1.f - y0, x1, 1.f - y1); glUniform4f(u_k, (float)q->nx / RX_W, (float)q->ny / RX_H, (q->nx - .5f) / RX_W, (q->ny - .5f) / RX_H); glUniform4f(u_m, 1, 0, 0, 0); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+// f: tangentes izquierda, derecha, abajo, arriba. m: giro de la vista (columnas) ya pasado al sistema de la imagen.
+static void draw_warp(const rx_img *f, int e, const float *tan4, const float *qi, const float *qv, const float *uv, bool grid, const float *mk)
+{
+    float a[4] = { -qi[0], -qi[1], -qi[2], qi[3] }, b[4] = { qv[0], qv[1], qv[2], qv[3] }, q[4] = {
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
+    float x = q[0], y = q[1], z = q[2], w = q[3], M[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y) };
+    glUseProgram(g_warp); glUniform4fv(w_f, 1, tan4); glUniformMatrix3fv(w_R, 1, GL_FALSE, M); glUniform4f(w_uv, uv[0], uv[1], uv[2], uv[3]); glUniform4f(w_g, grid, 0, 0, 0); glUniform4fv(w_mk, 1, mk);
+    if (!grid) {
+        const cad_zone *c = &f->g.z[0], *c2 = &f->g.z[1]; glUniform4f(w_k, (float)c->nx / RX_W, (float)c->ny / RX_H, (c->nx - .5f) / RX_W, (c->ny - .5f) / RX_H);
+        if (f->g.nz > 1) { glUniform4f(w_k2, (float)c2->nx / RX_W, (float)c2->ny / RX_H, (c2->nx - .5f) / RX_W, (c2->ny - .5f) / RX_H); glUniform4f(w_z2, (float)c2->x0 / f->w, (float)c2->y0 / f->h, (float)c2->nx * c2->step / f->w, (float)c2->ny * c2->step / f->h); } else glUniform4f(w_z2, 0, 0, 0, 0);
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, g_tex[e][1]); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, g_tex[e][0]);
+    }
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+static XrVector3f turn(const float *q, float x)     // x metros a la derecha, girado por q
+{ return { x * (1 - 2 * (q[1] * q[1] + q[2] * q[2])), x * 2 * (q[0] * q[1] + q[2] * q[3]), x * 2 * (q[0] * q[2] - q[1] * q[3]) }; }
+
+struct Xr { XrInstance in{}; XrSystemId sys{}; XrSession s{}; XrSpace local{}, view{}; XrSwapchain sc[2]{}; std::vector<XrSwapchainImageOpenGLESKHR> im[2]; int w = 1152, h = 1296; bool on = false, focus = false; XrActionSet as{}; XrAction exit{}, lvl{}; bool ready = false, over = false; };
+static bool xr_init(android_app *app, Xr &x, EGLDisplay &dp, EGLContext &cx, EGLConfig &cf)
+{
+    PFN_xrInitializeLoaderKHR il = nullptr; xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&il);
+    XrLoaderInitInfoAndroidKHR li{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR, nullptr, app->activity->vm, app->activity->clazz}; if (il) il((XrLoaderInitInfoBaseHeaderKHR *)&li);
+    uint32_t n = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &n, nullptr); std::vector<XrExtensionProperties> ex(n, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, n, &n, ex.data());
+    bool rate = false; for (auto &q : ex) rate |= !strcmp(q.extensionName, "XR_FB_display_refresh_rate");
+    const char *en[] = { XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, "XR_FB_display_refresh_rate" };
+    XrInstanceCreateInfoAndroidKHR ia{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, nullptr, app->activity->vm, app->activity->clazz}; XrInstanceCreateInfo ic{XR_TYPE_INSTANCE_CREATE_INFO, &ia};
+    snprintf(ic.applicationInfo.applicationName, sizeof ic.applicationInfo.applicationName, "PS4QuestVR"); ic.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0); ic.enabledExtensionCount = rate ? 3 : 2; ic.enabledExtensionNames = en;
+    XrResult r = xrCreateInstance(&ic, &x.in); if (XR_FAILED(r)) { LOG("xrCreateInstance %d", (int)r); return false; }
+    XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO, nullptr, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY}; if (XR_FAILED(r = xrGetSystem(x.in, &sg, &x.sys))) { LOG("xrGetSystem %d", (int)r); return false; }
+    dp = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(dp, nullptr, nullptr); EGLint c = 0; const EGLint ca[] = { EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE };
+    eglChooseConfig(dp, ca, &cf, 1, &c); const EGLint xa[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE }, pa[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE }; cx = eglCreateContext(dp, cf, EGL_NO_CONTEXT, xa);
+    EGLSurface pb = eglCreatePbufferSurface(dp, cf, pa); if (!c || !eglMakeCurrent(dp, pb, pb, cx)) { LOG("EGL %x", eglGetError()); return false; }
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR gr = nullptr; xrGetInstanceProcAddr(x.in, "xrGetOpenGLESGraphicsRequirementsKHR", (PFN_xrVoidFunction *)&gr); XrGraphicsRequirementsOpenGLESKHR rq{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR}; if (gr) gr(x.in, x.sys, &rq);
+    XrGraphicsBindingOpenGLESAndroidKHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR, nullptr, dp, cf, cx}; XrSessionCreateInfo sc{XR_TYPE_SESSION_CREATE_INFO, &gb, 0, x.sys}; if (XR_FAILED(r = xrCreateSession(x.in, &sc, &x.s))) { LOG("xrCreateSession %d", (int)r); return false; }
+    XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_LOCAL, {{0, 0, 0, 1}, {0, 0, 0}}}; XC(xrCreateReferenceSpace(x.s, &rs, &x.local)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; XC(xrCreateReferenceSpace(x.s, &rs, &x.view));
+    uint32_t nf = 0; xrEnumerateSwapchainFormats(x.s, 0, &nf, nullptr); std::vector<int64_t> fm(nf); xrEnumerateSwapchainFormats(x.s, nf, &nf, fm.data()); bool srgb = false; for (auto f : fm) srgb |= f == GL_SRGB8_ALPHA8; if (!srgb) { LOG("sin formato sRGB"); return false; }
+    for (int e = 0; e < 2; e++) {
+        XrSwapchainCreateInfo si{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0, XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT, GL_SRGB8_ALPHA8, 1, (uint32_t)x.w, (uint32_t)x.h, 1, 1, 1}; if (XR_FAILED(r = xrCreateSwapchain(x.s, &si, &x.sc[e]))) { LOG("xrCreateSwapchain %d", (int)r); return false; }
+        uint32_t k = 0; xrEnumerateSwapchainImages(x.sc[e], 0, &k, nullptr); x.im[e].assign(k, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR}); XC(xrEnumerateSwapchainImages(x.sc[e], k, &k, (XrSwapchainImageBaseHeader *)x.im[e].data()));
+    }
+    if (rate) {                                     // 90 Hz: cada imagen de 30 dura 3 refrescos exactos
+        PFN_xrRequestDisplayRefreshRateFB rf = nullptr; xrGetInstanceProcAddr(x.in, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&rf); if (rf) LOG("90 Hz -> %d", (int)rf(x.s, 90.f));
+    }
+    XrActionSetCreateInfo ac{XR_TYPE_ACTION_SET_CREATE_INFO}; strcpy(ac.actionSetName, "main"); strcpy(ac.localizedActionSetName, "main"); XC(xrCreateActionSet(x.in, &ac, &x.as));
+    XrActionCreateInfo an{XR_TYPE_ACTION_CREATE_INFO}; an.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT; strcpy(an.actionName, "exit"); strcpy(an.localizedActionName, "Salir de la VR del juego"); XC(xrCreateAction(x.as, &an, &x.exit));
+    strcpy(an.actionName, "nivel"); strcpy(an.localizedActionName, "Cambiar la nitidez"); XC(xrCreateAction(x.as, &an, &x.lvl));
+    XrPath pr, b1, b2, b3, b4; xrStringToPath(x.in, "/user/hand/right/input/b/click", &b3); xrStringToPath(x.in, "/user/hand/left/input/y/click", &b4); xrStringToPath(x.in, "/interaction_profiles/oculus/touch_controller", &pr); xrStringToPath(x.in, "/user/hand/right/input/a/click", &b1); xrStringToPath(x.in, "/user/hand/left/input/x/click", &b2);
+    XrActionSuggestedBinding sb[4] = { { x.exit, b1 }, { x.exit, b2 }, { x.lvl, b3 }, { x.lvl, b4 } }; XrInteractionProfileSuggestedBinding sp{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING, nullptr, pr, 4, sb}; XC(xrSuggestInteractionProfileBindings(x.in, &sp));
+    XrSessionActionSetsAttachInfo at{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO, nullptr, 1, &x.as}; XC(xrAttachSessionActionSets(x.s, &at));
+    return true;
+}
+static void xr_events(Xr &x)
+{
+    XrEventDataBuffer b{XR_TYPE_EVENT_DATA_BUFFER};
+    while (xrPollEvent(x.in, &b) == XR_SUCCESS) {
+        if (b.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+            auto st = ((XrEventDataSessionStateChanged *)&b)->state; LOG("estado %d", (int)st); x.focus = st == XR_SESSION_STATE_FOCUSED || st == XR_SESSION_STATE_VISIBLE;
+            if (st == XR_SESSION_STATE_READY) { XrSessionBeginInfo bi{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO}; XC(xrBeginSession(x.s, &bi)); x.on = true; }
+            else if (st == XR_SESSION_STATE_STOPPING) { x.on = false; XC(xrEndSession(x.s)); }
+            else if (st == XR_SESSION_STATE_EXITING || st == XR_SESSION_STATE_LOSS_PENDING) x.over = true;
+        } else if (b.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) x.over = true;
+        b = {XR_TYPE_EVENT_DATA_BUFFER};
+    }
+}
+void android_main(android_app *app)
+{
+    JNIEnv *env; app->activity->vm->AttachCurrentThread(&env, nullptr);
+    g_new = new rx_img(); g_draw = new rx_img(); g_tmp = new rx_img();
+    const char *dir = app->activity->externalDataPath; Xr x; EGLDisplay dp; EGLContext cx; EGLConfig cf{};
+    app->onAppCmd = [](android_app *, int32_t) {};
+    wifi_fast(app);
+    if (!net_open(app->activity->internalDataPath)) LOG("ERROR de red");
+    if (!xr_init(app, x, dp, cx, cf)) { LOG("ERROR al iniciar"); ANativeActivity_finish(app->activity); return; }
+    gl_init();
+    char p[512]; snprintf(p, sizeof p, "%s/medida_%ld.csv", dir ? dir : "/sdcard", (long)time(nullptr)); FILE *csv = fopen(p, "w"); LOG("medida: %s", csv ? p : "NO");
+    if (csv) fprintf(csv, "ms,fotograma,cabeza,retraso_ms,nivel,lectura_us,envio_us,juego_us,paquetes,esperados,perdidos_total,recibidos_total,giro_corregido_grados\n");
+    uint32_t seq = 0, lat = 0, shown = 0, secs = 0, late = 0; uint64_t t0 = now_us(), hold = 0, rep = t0, exit_until = 0; bool have = false; double latsum = 0; uint32_t latn = 0; uint32_t last_fr = 0; double ema = 0;
+    while (!app->destroyRequested && !x.over) {
+        int ev; android_poll_source *src; while (ALooper_pollOnce(x.on ? 0 : 50, nullptr, &ev, (void **)&src) >= 0) { if (src) src->process(app, src); if (app->destroyRequested) break; }
+        xr_events(x); if (!x.on) continue;
+        XrFrameState fs{XR_TYPE_FRAME_STATE}; if (XR_FAILED(xrWaitFrame(x.s, nullptr, &fs))) continue; xrBeginFrame(x.s, nullptr);
+        uint64_t t = now_us(); XrTime show = fs.predictedDisplayTime;     // mismo reloj que CLOCK_MONOTONIC, en nanosegundos
+        // salir: A o X durante 2 s
+        XrActiveActionSet aa{x.as, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &aa}; xrSyncActions(x.s, &si); XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, x.exit}; XrActionStateBoolean ab{XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
+        if (ab.isActive && ab.currentState) { if (!hold) hold = t; if (t - hold > 2000000) exit_until = t + 1000000; } else hold = 0;
+        // nitidez: cada pulsacion de B o Y pasa 2 -> 3 -> 1 -> 2
+        static uint32_t want = 2; static bool was = false; gi.action = x.lvl; ab = {XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
+        bool press = ab.isActive && ab.currentState; if (press && !was) { want = want % 3 + 1; LOG("nivel pedido %u", want); } was = press;
+        // cabeza: donde estara al mostrarse este refresco
+        XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION}; xrLocateSpace(x.view, x.local, show, &loc); bool ok = loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+        float hq[4] = { loc.pose.orientation.x, loc.pose.orientation.y, loc.pose.orientation.z, loc.pose.orientation.w };
+#ifdef DIAG
+        static const int ord[5] = { 4, 0, 1, 2, 3 }; int mode = ord[(t - t0) / 8000000 % 5]; static const float mc[5][4] = { {1,0,0,1}, {0,1,0,1}, {0,0,1,1}, {1,1,0,1}, {1,0,1,1} };
+#else
+        const int mode = 3; static const float mc[5][4] = {};
+#endif
+        // 0: la Quest coloca la imagen antigua; 1: igual sin adelanto; 2: como 0 con rejilla propia; 3: la coloca la app; 4: rejilla propia con la vista normal (control)
+        XrViewLocateInfo vl{XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, show, x.local}; XrViewState vs{XR_TYPE_VIEW_STATE}; XrView vw[2] = { {XR_TYPE_VIEW}, {XR_TYPE_VIEW} }; uint32_t nv = 0; bool vok = XR_SUCCEEDED(xrLocateViews(x.s, &vl, &vs, 2, &nv, vw)) && nv == 2 && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
+        // A la PS4 se le pide la vista de cuando la imagen se vaya a ensenar, no la de ahora: lo que falle lo corrige la Quest.
+        float pq[4] = { hq[0], hq[1], hq[2], hq[3] }; double lead = ema - (show / 1000 - (double)t) / 1000; if (lead > 80) lead = 80;
+        if (ok && lead > 1 && mode != 1) { XrSpaceLocation l2{XR_TYPE_SPACE_LOCATION}; if (XR_SUCCEEDED(xrLocateSpace(x.view, x.local, show + (XrTime)(lead * 1e6), &l2)) && (l2.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) { pq[0] = l2.pose.orientation.x; pq[1] = l2.pose.orientation.y; pq[2] = l2.pose.orientation.z; pq[3] = l2.pose.orientation.w; } }
+        if (ok && x.focus && g_sock >= 0) {
+            cad_head_pkt h; pthread_mutex_lock(&g_mx); rx_head(&g_rx, &h, ++seq, t, pq, (t < exit_until ? CAD_F_EXIT : 0) | want << 4, lat); pthread_mutex_unlock(&g_mx);
+            sendto(g_sock, &h, sizeof h, 0, (sockaddr *)&g_ps4, sizeof g_ps4);
+        }
+        bool fresh = false; uint64_t when = 0; uint32_t lost = 0, got = 0;
+        pthread_mutex_lock(&g_mx); if (g_fresh) { rx_img *q = g_draw; g_draw = g_new; g_new = q; g_fresh = false; fresh = true; when = rx_when(&g_rx, g_draw->headseq); } lost = g_rx.lost; got = g_rx.got; pthread_mutex_unlock(&g_mx);
+        if (fresh) {
+            have = true; shown++;
+            for (int e = 0; e < 2; e++) for (uint32_t z = 0; z < g_draw->g.nz; z++) { glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glPixelStorei(GL_UNPACK_ROW_LENGTH, RX_W); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw->g.z[z].nx, g_draw->g.z[z].ny, GL_RGBA, GL_UNSIGNED_BYTE, g_draw->px[e][z]); }
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            double ms = when ? (show / 1000 - (double)when) / 1000 : 0; if (when) { ema = ema > 0 ? ema * .9 + (ms < 300 ? ms : 300) * .1 : ms; lat = (uint32_t)(ms * 1000); latsum += ms; latn++; }
+            float d = 0; for (int i = 0; i < 4; i++) d += hq[i] * g_draw->q[i]; d = fabsf(d) > 1 ? 1 : fabsf(d);
+            if (csv) fprintf(csv, "%.1f,%u,%u,%.1f,%u,%u,%u,%u,%u,%u,%u,%u,%.2f\n", (t - t0) / 1000., g_draw->frame, g_draw->headseq, ms, g_draw->level, g_draw->read_us, g_draw->age_us, g_draw->game_us, g_draw->got, g_draw->want, lost, got, 2 * acosf(d) * 57.29578f);
+            if (last_fr && g_draw->frame - last_fr > 2) late++; last_fr = g_draw->frame;
+        }
+        bool live = have && t - g_draw->at < 1500000; const rx_img *f = g_draw;
+        XrCompositionLayerProjectionView pv[2]; XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; const XrCompositionLayerBaseHeader *ly = (XrCompositionLayerBaseHeader *)&pl;
+        const float *q = live ? f->q : hq; float n = 1.f / sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        for (int e = 0; e < 2; e++) {
+            uint32_t i = 0; XC(xrAcquireSwapchainImage(x.sc[e], nullptr, &i)); XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, 100000000}; XC(xrWaitSwapchainImage(x.sc[e], &wi));
+            glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, x.im[e][i].image, 0); glViewport(0, 0, x.w, x.h); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glUseProgram(g_prog);
+            bool mine = live && vok && mode >= 3; float uv[4] = { .41862f, .39592f, e ? .49454f : .50546f, .5f }; if (live) memcpy(uv, f->uv + e * 4, sizeof uv);
+            const float ft[4] = { (0 - uv[2]) / uv[0], (1 - uv[2]) / uv[0], -(1 - uv[3]) / uv[1], uv[3] / uv[1] }, one[4] = { 0, 0, 0, 1 }, *vq = &vw[e].pose.orientation.x, vt[4] = { tanf(vw[e].fov.angleLeft), tanf(vw[e].fov.angleRight), tanf(vw[e].fov.angleDown), tanf(vw[e].fov.angleUp) };
+            if (mine) draw_warp(f, e, vt, mode == 4 ? one : q, vq, uv, mode == 4, mc[mode]);
+            else if (live && mode == 2) draw_warp(f, e, ft, one, q, uv, true, mc[mode]);
+            else if (live) for (uint32_t z = 0; z < f->g.nz; z++) draw_zone(f, e, (int)z);
+            else { glUniform4f(u_r, .3f, .3f, .7f, .7f); bool up = t - g_last_rx < 1500000; if (g_sock < 0) glUniform4f(u_m, 1.f, .2f, .2f, 1); else glUniform4f(u_m, up ? .2f : .6f, up ? .7f : .6f, up ? 1.f : .6f, 1); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }   // rojo: sin direccion; gris: esperando a la PS4; azul: hay senal sin imagen
+#ifdef DIAG
+            if (live && mode < 2) { glEnable(GL_SCISSOR_TEST); glScissor((int)(x.w * .48f), (int)(x.h * .60f), (int)(x.w * .04f), (int)(x.h * .04f)); glClearColor(mc[mode][0], mc[mode][1], mc[mode][2], 1); glClear(GL_COLOR_BUFFER_BIT); glDisable(GL_SCISSOR_TEST); }
+#endif
+            XC(xrReleaseSwapchainImage(x.sc[e], nullptr));
+            pv[e] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}; pv[e].pose.orientation = { q[0] * n, q[1] * n, q[2] * n, q[3] * n };
+            XrVector3f o = turn(q, e ? .0315f : -.0315f); pv[e].pose.position = { loc.pose.position.x + o.x, loc.pose.position.y + o.y, loc.pose.position.z + o.z };
+            pv[e].fov = { atanf((0 - uv[2]) / uv[0]), atanf((1 - uv[2]) / uv[0]), atanf(uv[3] / uv[1]), atanf(-(1 - uv[3]) / uv[1]) };
+            if (mine) { pv[e].pose = vw[e].pose; pv[e].fov = vw[e].fov; }
+            pv[e].subImage = { x.sc[e], { {0, 0}, {x.w, x.h} }, 0 };
+        }
+#ifdef DIAG
+        static FILE *dg = nullptr; if (!dg) { snprintf(p, sizeof p, "%s/diag.csv", dir ? dir : ""); dg = fopen(p, "w"); } if (dg) fprintf(dg, "%.2f,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", (t - t0) / 1000., mode, f->frame, hq[0], hq[1], hq[2], hq[3], q[0], q[1], q[2], q[3]);
+#endif
+        pl.space = x.local; pl.viewCount = 2; pl.views = pv; XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO, nullptr, show, XR_ENVIRONMENT_BLEND_MODE_OPAQUE, ok && fs.shouldRender ? 1u : 0u, &ly}; XC(xrEndFrame(x.s, &fe));
+        if (t - rep > 2000000) { LOG("img/s %.1f retraso %.0f ms nivel %u perdidos %u de %u saltos %u juego %u us lectura %u us", shown * 1e6 / (t - rep), latn ? latsum / latn : 0, live ? f->level : 0, lost, lost + got, late, f->game_us, f->read_us); shown = 0; latsum = 0; latn = 0; rep = t; if (csv && ++secs % 2 == 0) fflush(csv); }
+    }
+    g_run = false; if (csv) fclose(csv); LOG("fin"); ANativeActivity_finish(app->activity);
+    while (!app->destroyRequested) { int ev; android_poll_source *src; if (ALooper_pollOnce(100, nullptr, &ev, (void **)&src) >= 0 && src) src->process(app, src); }
+    exit(0);
+}
