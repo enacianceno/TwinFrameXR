@@ -12,7 +12,7 @@ rm -rf $O; mkdir -p $O/lib/arm64-v8a; cp "$XL" $O/lib/arm64-v8a/libopenxr_loader
 A="--target=aarch64-linux-android29 -O2 -fPIC -Wall"
 "$T/clang.exe" $A -c "$G/android_native_app_glue.c" -o $O/glue.o
 "$T/clang++.exe" $A -std=c++17 -Wno-unused-function "-I$G" "-I$XH" -I../psvr_probe/source $EXTRA -c main.cpp -o $O/main.o
-"$T/clang++.exe" $A -shared -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,-u,ANativeActivity_onCreate -o $O/lib/arm64-v8a/libcadena.so $O/main.o $O/glue.o -L$O/lib/arm64-v8a -lopenxr_loader -landroid -ljnigraphics -llog -lEGL -lGLESv3
+"$T/clang++.exe" $A -shared -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,-u,ANativeActivity_onCreate -o $O/lib/arm64-v8a/libcadena.so $O/main.o $O/glue.o -L$O/lib/arm64-v8a -lopenxr_loader -landroid -laaudio -ljnigraphics -llog -lEGL -lGLESv3
 N=$(sed -n "s/^nombre=//p" assets/marca.txt | tr -d "\r"); sed "s/android:label=\"[^\"]*\"/android:label=\"$N\"/" AndroidManifest.xml > $O/AndroidManifest.xml      # el nombre sale de assets/marca.txt
 "$BT/aapt2.exe" link -o $O/a.apk --manifest $O/AndroidManifest.xml -A assets -I "$PF"
 (cd $O && "$BT/aapt.exe" add -0 so a.apk lib/arm64-v8a/libcadena.so lib/arm64-v8a/libopenxr_loader.so > /dev/null)

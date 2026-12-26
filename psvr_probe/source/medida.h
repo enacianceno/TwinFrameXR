@@ -29,7 +29,7 @@ static uint64_t md_tsc(void) { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a)
 #ifndef MD_BLK_US
 #define MD_BLK_US  90000000ull
 #endif
-#define MD_NAME    "T4c"
+#define MD_NAME    "T4d"
 #elif defined CADENA
 #define MD_N       18
 #define MD_BLK_US  10000000ull
@@ -168,6 +168,7 @@ static uint64_t md_ns(uint64_t ticks)            // sin depender de la frecuenci
 #define MD_PTS 12
 static uint64_t md_lab[4], md_img[8], md_seen_img[8][MD_PTS], md_seen_lab[4];
 static uint32_t md_img_bytes[8];
+static void sn_summary(void); static volatile uint32_t cad_flat_go;                            // lo mismo, para la pantalla plana de las cargas (cadena.h)
 static volatile uint32_t md_nlab, md_nimg, md_busy, md_go;       // md_go: se puede leer esa memoria
 static volatile uint32_t md_polls;
 static uint64_t md_pt(int i, int j) { return md_img[i] + ((((uint64_t)(j * 2 + 1) * (md_img_bytes[i] / (MD_PTS * 2)) + 64ull * (uint32_t)(j * 7)) % (md_img_bytes[i] - 8)) & ~7ull); }   // nunca fuera de la imagen
@@ -182,7 +183,7 @@ static uint32_t md_find(uint64_t *t, volatile uint32_t *n, uint32_t max, uint64_
 // El juego puede devolver esa memoria: nadie debe seguir leyendola.
 static void md_quit(void)
 {
-    __atomic_store_n(&md_go, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&md_go, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&cad_flat_go, 0, __ATOMIC_SEQ_CST);
     for (int i = 0; i < 500 && __atomic_load_n(&md_busy, __ATOMIC_SEQ_CST); i++) hs.sleep_us(100);
 }
 static void md_freed(uint64_t label) { if (!md_quiet) for (uint32_t i = 0; i < md_nlab; i++) if (md_lab[i] == label) md_put(EV_FREE, i, 0); }
@@ -336,6 +337,6 @@ static void md_summary(void)
     }
     mw_s("    medida: sucesos="); mw_u(md_head); mw_s(" perdidos="); mw_u(md_ev_lost); mw_s(" vueltas_de_vigilancia="); mw_u(md_polls); mw_s(" etiquetas="); mw_u(md_nlab); mw_s(" imagenes="); mw_u(md_nimg);
     mw_s(" lineas_omitidas="); mw_u(md_skipped); mw_s(" texto_perdido="); mw_u(md_ram_lost); mw_s(" archivo="); mw_s(md_file == MDF_OK ? "SI" : md_file == MDF_BAD ? "ERROR" : md_writing() ? "ESCRIBIENDO" : "NO"); mw_c('\n');
-    gj_summary(); cad_summary();
+    gj_summary(); cad_summary(); sn_summary();
     mw_s("    " MD_NAME "="); mw_s(!hs_fake_ever ? "SIN_FINGIR" : !vr_real_first ? "SIN_TEXTURAS_REALES" : full == MD_N && md_file == MDF_OK ? "EXITO" : full == MD_N ? "TRAMOS_SIN_ARCHIVO" : "INCOMPLETA"); mw_c('\n');
 }

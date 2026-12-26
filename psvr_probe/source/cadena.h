@@ -31,7 +31,7 @@ static cad_api cad;
 // --- cabeza recibida ---
 static volatile uint32_t cad_seqlock, cad_ip, cad_rx_n, cad_rx_bad, cad_exit_n, cad_hseq, cad_got, cad_lost_pk, cad_lat_us, cad_shown, cad_req; static volatile uint16_t cad_portn;
 static volatile uint64_t cad_rx_at; static float cad_q[4] = { 0, 0, 0, 1 };
-static uint32_t cad_drops, cad_joins;
+static uint32_t cad_drops, cad_joins; static volatile uint32_t cad_flags;
 static bool cad_alive(uint64_t t) { uint64_t r = __atomic_load_n(&cad_rx_at, __ATOMIC_ACQUIRE); return r && hs_since(t, r) < CAD_LOST_US; }
 static bool cad_private(uint32_t ip) { uint32_t a = ip & 255, b = ip >> 8 & 255; return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b < 32); }
 static bool cad_take(const cad_head_pkt *p, int32_t n, uint32_t ip, uint16_t port, uint64_t t)
@@ -46,7 +46,7 @@ static bool cad_take(const cad_head_pkt *p, int32_t n, uint32_t ip, uint16_t por
     cad_hseq = p->seq; cad_ip = ip; cad_portn = port;
     __atomic_add_fetch(&cad_seqlock, 1, __ATOMIC_SEQ_CST);
     cad_got = p->got; cad_lost_pk = p->lost; cad_lat_us = p->lat_us; cad_shown = p->frames; if ((p->flags >> 4 & 7) <= CAD_LEVELS) cad_req = p->flags >> 4 & 7; cad_rx_n++;
-    cad_exit_n = p->flags & CAD_F_EXIT ? cad_exit_n + 1 : 0;
+    cad_flags = p->flags; cad_exit_n = p->flags & CAD_F_EXIT ? cad_exit_n + 1 : 0;
     __atomic_store_n(&cad_rx_at, t, __ATOMIC_RELEASE);
     return true;
 }
@@ -134,7 +134,7 @@ static volatile uint32_t cad_st, cad_next = CAD_NONE, cad_rows_done, cad_abort, 
 static cad_geo cad_g; static uint64_t cad_blk[CAD_MAXBLK]; static cad_img_pkt cad_h;
 static uint64_t cad_src[2], cad_ok[8], cad_t0; static uint32_t cad_pitch, cad_swap, cad_last_n, cad_nok;
 static uint32_t cad_sent_pk, cad_sent_fr, cad_err_pk, cad_aborts, cad_badtex, cad_late_n;
-typedef struct { uint64_t read, age; uint32_t n, max, late, got0, lost0, got1, lost1; } cad_stat; static cad_stat cad_s[CAD_LEVELS + 1];
+typedef struct { uint64_t read, age; uint32_t n, max, late, got0, lost0, got1, lost1; } cad_stat; static cad_stat cad_s[CAD_FLAT + 1];
 static uint32_t cad_down, cad_fps_n[CAD_LEVELS + 1]; static uint64_t cad_fps_us[CAD_LEVELS + 1];
 static void cad_forget(void) { cad_nok = 0; }                      // las texturas cambiaron: hay que volver a comprobarlas
 static bool cad_known(uint64_t a, uint64_t n)
@@ -143,6 +143,26 @@ static bool cad_known(uint64_t a, uint64_t n)
     for (uint64_t p = a; p < a + n; ) { uint64_t s, e; int32_t q = 0; if (!hs.range(p, &s, &e, &q) || e <= p || !(q & VR_RD)) return false; p = e; }
     if (cad_nok < 8) cad_ok[cad_nok++] = a;
     return true;
+}
+// Pantalla plana de las cargas: 1920x1080, mismo formato y mosaico que las de los ojos (visto en T3w, T4a, T4b y T4c). 15 por segundo, para
+// no alargar la carga. Tiene su propio permiso de lectura (cad_flat_go): md_go abriria tambien la vigilancia de las imagenes de los ojos.
+static uint32_t cad_flat_n, cad_flat_ab;
+static bool cad_is_flat(bool two, const vr_tex *a) { return !two && hs_faking() && vr_real_first && a->w >= 1280 && a->w <= 1920 && a->h >= 720 && a->h <= 1080 && a->dfmt == 10 && a->tile == 10 && a->pitch >= a->w && a->pitch <= 2048 && !(a->pitch & 127) && !(a->addr & 255); }
+static bool cad_flat_on(void) { return cad_flat_go != 0; }
+static void cad_flat_frame(uint64_t t, uint32_t n, const vr_tex *a, uint32_t w3)
+{
+    static const float uv[8] = { 1, 1, .5f, .5f, 1, 1, .5f, .5f };
+    if (!cad_flat_go) { cad_forget(); __atomic_store_n(&cad_flat_go, 1, __ATOMIC_SEQ_CST); }
+    if (!cad_level_now || !cad.send || !cad_alive(t) || n - cad_last_n < 4 || cad_st != CD_IDLE || __atomic_load_n(&cad_sending, __ATOMIC_ACQUIRE)) return;
+    if (!cad_known(a->addr, (uint64_t)a->pitch * ((a->h + 63) & ~63u) * 4)) { cad_badtex++; return; }
+    if ((cad_g.level != CAD_FLAT || cad_g.w != a->w || cad_g.h != a->h) && !cad_make(&cad_g, CAD_FLAT, a->w, a->h, uv)) { cad_g.level = 0; cad_badtex++; return; }
+    cad_last_n = n; cad_src[0] = cad_src[1] = a->addr; cad_pitch = a->pitch; cad_swap = (w3 & 7) == 6; cad_t0 = t; cad_flat_n++;
+    cad_h.magic = CAD_MAGIC_F; cad_h.key = CAD_KEY; cad_h.frame = n; cad_h.level = CAD_FLAT; cad_h.state = 1; cad_h.w = (uint16_t)a->w; cad_h.h = (uint16_t)a->h;
+    for (int i = 0; i < 8; i++) cad_h.uv[i] = uv[i];
+    cad_h.q[0] = cad_h.q[1] = cad_h.q[2] = 0; cad_h.q[3] = 1; cad_h.headseq = 0; cad_h.game_us = 16683;
+    cad_abort = 0; cad_rows_done = 0;
+    __atomic_store_n(&cad_next, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&cad_st, CD_WORK, __ATOMIC_SEQ_CST);
 }
 // Hilo del juego, con el cerrojo, en cada entrega. Solo apunta el trabajo.
 static void cad_frame(uint64_t t, uint32_t n, bool big, const vr_tex *a, const vr_tex *b, const float *uv, const float *pose, uint32_t w3)
@@ -191,7 +211,7 @@ static void cad_ship(void)
 {
     static uint8_t buf[sizeof(cad_img_pkt) + CAD_BLKS * 8];
     uint32_t ip = cad_ip; uint16_t port = cad_portn; uint32_t n = cad_g.nblk, cnt = (n + CAD_BLKS - 1) / CAD_BLKS;
-    cad_h.count = (uint16_t)cnt; cad_h.age_us = (uint32_t)hs_since(hs.now_us(), cad_t0);
+    cad_h.t0[0] = (uint32_t)cad_t0; cad_h.t0[1] = (uint32_t)(cad_t0 >> 32); cad_h.count = (uint16_t)cnt; cad_h.age_us = (uint32_t)hs_since(hs.now_us(), cad_t0);
     for (uint32_t i = 0; i < cnt; i++) {
         uint32_t f = i * CAD_BLKS, k = n - f < CAD_BLKS ? n - f : CAD_BLKS;
         cad_h.idx = (uint16_t)i; cad_h.first = f; cad_h.blocks = (uint16_t)k; cad_h.sent = ++cad_sent_pk;
@@ -211,14 +231,14 @@ static uint32_t cad_worker(void)
     if (i >= total) return 300;
     __atomic_add_fetch(&md_busy, 1, __ATOMIC_SEQ_CST);
     if (!cad_abort) {
-        if (!__atomic_load_n(&md_go, __ATOMIC_SEQ_CST) || hs_since(hs.now_us(), cad_t0) > CAD_DEAD_US) cad_abort = 1; else cad_line(&cad_g.row[i]);
+        if (!__atomic_load_n(cad_g.level == CAD_FLAT ? &cad_flat_go : &md_go, __ATOMIC_SEQ_CST) || hs_since(hs.now_us(), cad_t0) > CAD_DEAD_US) cad_abort = 1; else cad_line(&cad_g.row[i]);
     }
     __atomic_sub_fetch(&md_busy, 1, __ATOMIC_SEQ_CST);
     if (__atomic_add_fetch(&cad_rows_done, 1, __ATOMIC_SEQ_CST) < total) return 0;
     uint32_t us = (uint32_t)hs_since(hs.now_us(), cad_t0); cad_stat *s = &cad_s[cad_g.level]; bool bad = cad_abort;
     s->n++; s->read += us; if (us > s->max) s->max = us; s->late += bad; cad_h.read_us = us;
     md_put(EV_CADR, cad_g.level | (uint32_t)bad << 8, us);
-    if (bad) cad_aborts++;
+    if (bad) { if (cad_g.level == CAD_FLAT) cad_flat_ab++; else cad_aborts++; }      // las de la carga no hacen bajar el nivel de la partida
     else {
         __atomic_store_n(&cad_sending, 1, __ATOMIC_SEQ_CST);
         cad_ship(); us = (uint32_t)hs_since(hs.now_us(), cad_t0); s->age += us; md_put(EV_CADS, cad_h.headseq, us);
@@ -303,9 +323,9 @@ static void cad_summary(void)
     mw_s("    cadena: cabezas="); mw_u(cad_rx_n); mw_s(" rechazadas="); mw_u(cad_rx_bad); mw_s(" conexiones="); mw_u(cad_joins); mw_s(" perdidas_de_senal="); mw_u(cad_drops); mw_s(" imagenes="); mw_u(cad_sent_fr);
     mw_s(" paquetes="); mw_u(cad_sent_pk); mw_s(" errores_envio="); mw_u(cad_err_pk); mw_s(" perdidos_en_la_Quest="); mw_u(cad_lost_pk); mw_s(" abandonadas="); mw_u(cad_aborts); mw_s(" textura_no_valida="); mw_u(cad_badtex);
     mw_s(" nivel_final="); mw_u(cad_auto_level); mw_s(" bajadas="); mw_u(cad_down); mw_s(" ultimo_retraso_us="); mw_u(cad_lat_us); mw_s(" cabeza_peor_retraso_us="); mw_u(cad_late_us); mw_s(" cabezas_tarde="); mw_u(cad_late_pk); mw_s(" peor_pausa_sin_escuchar_us="); mw_u(cad_deaf); mw_c('\n');
-    for (int l = 1; l <= CAD_LEVELS; l++) if (cad_s[l].n) {
+    for (int l = 1; l <= CAD_FLAT; l++) if (cad_s[l].n) {
         const cad_stat *s = &cad_s[l]; mw_s("    cadena_nivel_"); mw_u((uint64_t)l); mw_s(": imagenes="); mw_u(s->n); mw_s(" lectura_media_us="); mw_u(s->read / s->n); mw_s(" lectura_peor_us="); mw_u(s->max);
-        mw_s(" abandonadas="); mw_u(s->late); mw_s(" hasta_enviar_us="); mw_u(s->n > s->late ? s->age / (s->n - s->late) : 0); if (s->got1) { mw_s(" perdidos_por_mil="); mw_u(cad_loss(s)); } if (cad_fps_n[l]) { mw_s(" fotogramas_del_juego="); mw_u(cad_fps_n[l]); mw_s(" media_us="); mw_u(cad_fps_us[l] / cad_fps_n[l]); } mw_c('\n');
+        mw_s(" abandonadas="); mw_u(s->late); mw_s(" hasta_enviar_us="); mw_u(s->n > s->late ? s->age / (s->n - s->late) : 0); if (s->got1) { mw_s(" perdidos_por_mil="); mw_u(cad_loss(s)); } if (l <= CAD_LEVELS && cad_fps_n[l]) { mw_s(" fotogramas_del_juego="); mw_u(cad_fps_n[l]); mw_s(" media_us="); mw_u(cad_fps_us[l] / cad_fps_n[l]); } mw_c('\n');
     }
 }
 #else

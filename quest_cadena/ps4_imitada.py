@@ -1,6 +1,7 @@
 # TwinFrameXR. Copyright (C) 2026 OneLunchMan. SPDX-License-Identifier: GPL-3.0-only
 """La laptop hace de PS4 para probar la app de la Quest por WiFi sin tocar la consola.
-Uso: python ps4_imitada.py [segundos] [nivel 1-3] [retraso_ms]     (--prueba: comprobacion en el propio PC, sin Quest)
+Suena un acorde suave y un pitido por segundo si la app pide sonido; de los segundos 20 a 30 de cada minuto imita una carga (pantalla plana).
+Uso: python ps4_imitada.py [segundos] [nivel 1-5] [retraso_ms]     (--prueba: comprobacion en el propio PC, sin Quest)
 Antes, una vez: python pruebas/ejecuta.py simulador   (compila lo que necesita)
 Solo contesta a direcciones de la red local que envien la marca correcta. Se cierra solo."""
 import ctypes as C, math, os, socket, struct, sys, time, numpy as np
@@ -25,6 +26,13 @@ class Ps4:
         p.d.t_draw.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_uint32, C.c_uint32, C.c_void_p, C.c_void_p, C.c_uint32, C.c_uint32]
     def draw(p, q, frame, seq): return p.d.t_draw(p.c.ctypes.data, N, p.n, W, H, p.uv, (C.c_float * 4)(*q), frame, seq)
     def pkt(p, i, r=18000, a=20000): n = p.d.t_packet(i, p.b, r, a); return p.b.raw[:n]
+def plana():                                           # pantalla de carga inventada: sin nada del juego
+    from PIL import ImageDraw; im = Image.new("RGB", (480, 270), (14, 18, 30)); g = ImageDraw.Draw(im)
+    for x in range(0, 480, 40): g.line((x, 0, x, 270), fill=(28, 36, 58))
+    g.rectangle((6, 6, 473, 263), outline=(120, 160, 220)); g.text((170, 110), "CARGA DE PRUEBA", fill=(235, 240, 250)); g.rectangle((120, 150, 360, 162), outline=(200, 210, 230)); g.rectangle((122, 152, 270, 160), fill=(90, 170, 240)); return np.ascontiguousarray(np.asarray(im))
+def sonido(pos):                                       # 256 muestras estereo
+    p = np.arange(pos, pos + 256); t = p / 48000; x = sum(np.sin(2 * np.pi * f * t) for f in (220, 277, 330)) * 900; q = p % 48000; x += np.where(q < 2400, 6000 * np.sin(2 * np.pi * 880 * t) * np.sin(np.pi * np.minimum(q, 2400) / 2400), 0)
+    return np.stack([x, x], 1).astype("<i2").tobytes()
 def cabeza(b):
     if len(b) != 80: return None
     m, seq, key, t = struct.unpack_from("<IIQQ", b); q = struct.unpack_from("<4f", b, 24); x = struct.unpack_from("<6I", b, 40)
@@ -32,7 +40,7 @@ def cabeza(b):
 def privada(a): p = [int(x) for x in a.split(".")]; return p[0] in (10, 127) or p[:2] == [192, 168] or (p[0] == 172 and 16 <= p[1] < 32)
 def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, di=print):
     ps = Ps4(cubos(), nivel); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((host, puerto)); s.setblocking(False); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
-    quien = cab = None; ult = fuera = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
+    quien = cab = None; ult = fuera = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; car = plana(); son = 0; st = t0; ns = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
     while (t := time.perf_counter()) - t0 < seg and not para():
         while True:
             try: b, a = s.recvfrom(256)
@@ -43,10 +51,21 @@ def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, 
                 quien = a; cab = h; ult = t; nh += 1; fl = h[2][0]; lv = fl >> 4 & 7
                 if lv and lv != ps.n: ps.n = lv; di(f"{t - t0:5.0f} s  BOTON: nivel {lv}", flush=True)
                 if fl & 1 and t > fuera: fuera = t + 5; cola.clear(); di(f"{t - t0:5.0f} s  BOTON: SALIDA pedida; 5 s sin imagen", flush=True)
-        if quien and t > fuera and t - ult < .3 and t >= sig: sig = max(sig + 1 / 30, t); fr += 2; cola.append((t + retraso / 1000, cab, fr))
+        if not (quien and cab[2][0] & 2 and t - ult < 2): st = t
+        while t - st >= 256 / 48000:                   # cada trozo y su copia 16 ms despues, como el plugin
+            for k in (son, son - 768):
+                if k >= 0:
+                    ns += 1
+                    try: s.sendto(struct.pack("<IIQQHHI", 0x31415150, k, KEY, int((st + (k - son) / 48000) * 1e6), 256, 0, ns) + sonido(k), quien)
+                    except BlockingIOError: pass
+            son += 256; st += 256 / 48000
+        carga = 20 <= (t - t0) % 60 < 30
+        if quien and t > fuera and t - ult < .3 and t >= sig: sig = max(sig + (1 / 15 if carga else 1 / 30), t); fr += 2; cola.append((t + retraso / 1000, None if carga else cab, fr, t))
         if cola and t >= cola[0][0]:
-            _, h, f = cola.pop(0)
-            for i in range(ps.draw(h[1], f, h[0])): s.sendto(ps.pkt(i), quien); env += 1
+            _, h, f, ti = cola.pop(0)
+            try:
+                for i in range(ps.draw(h[1], f, h[0]) if h else ps.d.t_flat(car.ctypes.data_as(C.c_void_p), f)): b = bytearray(ps.pkt(i)); struct.pack_into('<Q', b, 100, int(ti * 1e6)); s.sendto(b, quien); env += 1
+            except BlockingIOError: di(f"{t - t0:5.0f} s  WIFI DE LA LAPTOP ATASCADO: imagen descartada", flush=True)
         if t - rep > 5 and quien: x = cab[2]; di(f"{t - t0:5.0f} s  cabezas/s {nh / (t - rep):.0f}  imagenes vistas {x[4]}  paquetes recibidos {x[2]} perdidos {x[3]}  retraso medido {x[5] / 1000:.0f} ms", flush=True); rep = t; nh = 0
         time.sleep(.0005)
     s.close(); return env

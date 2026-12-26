@@ -25,8 +25,8 @@
 
 #define PLUGIN_NAME "psvr_probe"
 #ifdef PARTIDA
-#define PLUGIN_VER  "1.29"
-#define VER_TAG     "v129"
+#define PLUGIN_VER  "1.30"
+#define VER_TAG     "v130"
 #elif defined CADENA
 #define PLUGIN_VER  "1.26"
 #define VER_TAG     "v126"
@@ -71,7 +71,7 @@ attr_public const char *g_pluginDesc = "Anota llamadas a libSceHmd; con spoof=1 
 attr_public const char *g_pluginAuth = "psvrquest";
 attr_public uint32_t g_pluginVersion = 
 #ifdef PARTIDA
-    0x00001290; // 1.29
+    0x00001300; // 1.30
 #elif defined CADENA
     0x00001260; // 1.26
 #else
@@ -321,8 +321,12 @@ static void *attr_entry watch_thread(void *arg)
         if (trk >= 0) trk_try = inv_tracker(trk, (const uint64_t (*)[2])g_seg, g_nseg) ? 5 : trk_try + 1;
         // Con spoof=0 no se observa nada de esto.
         if (fp_st != FP_OFF && hs_mod[HS_HMD] >= 0) {
-            static const int extra[] = { HS_SYSMODULE, HS_TRACKER, HS_CAMERA, HS_VIDEO, HS_USER, HS_GNM };
-            for (int i = 0; i < 6; i++) hs_update_lib(extra[i], mw_find(hs_libname[extra[i]]));
+            static const int extra[] = { HS_SYSMODULE, HS_TRACKER, HS_CAMERA, HS_VIDEO, HS_USER, HS_GNM,
+#ifdef CADENA
+                HS_AUDIO,
+#endif
+            };
+            for (size_t i = 0; i < sizeof extra / sizeof *extra; i++) hs_update_lib(extra[i], mw_find(hs_libname[extra[i]]));
         }
         hs_update_lib(HS_DIALOG, mw_find(hs_libname[HS_DIALOG]));
         hs_tick((const uint64_t (*)[2])g_seg, g_nseg);
@@ -414,7 +418,7 @@ static OrbisPthread g_cad[4]; static int g_ncad;
 static void *attr_entry net_thread(void *arg)
 {
     while (!g_stop && !net_open()) sceKernelUsleep(1000000);
-    while (!g_stop) { cad_listen(); sceKernelUsleep(1000); }
+    while (!g_stop) { cad_listen(); sn_send(); sceKernelUsleep(1000); }      // la cabeza primero; despues, el sonido
     if (g_sock >= 0) { int32_t s = g_sock; g_sock = -1; n_close(s); }
     return NULL;
 }

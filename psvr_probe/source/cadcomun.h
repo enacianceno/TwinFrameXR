@@ -9,11 +9,15 @@
 #define CAD_MAGIC_H 0x31485150u            // "PQH1" Quest -> PS4
 #define CAD_MAGIC_F 0x31465150u            // "PQF1" PS4 -> Quest
 #define CAD_LEVELS 5                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324); 4: 1/8 y centro de 288x320 sin reducir (33 grados); 5: igual con 384x432 (43 grados)
+#define CAD_FLAT   6                       // pantalla plana de las cargas: una sola imagen, a 1/4 (480x270). La elige la PS4, no se puede pedir
 #define CAD_BLKS   160u                    // bloques por paquete: 1280 bytes
 #define CAD_ROWS   320
 #define CAD_MAXBLK 24576
 #define CAD_MAXPK  192
-enum { CAD_F_EXIT = 1 };
+enum { CAD_F_EXIT = 1, CAD_F_AUDIO = 2, CAD_F_MUTE = 4 };      // salir; enviar sonido; callar la TV. Bits 4-6: nivel pedido
+#define CAD_MAGIC_A 0x31415150u            // "PQA1" PS4 -> Quest, sonido
+#define CAD_SND_N  256u                    // muestras estereo por paquete: 5,3 ms
+typedef struct { uint32_t magic, pos; uint64_t key, t_us; uint16_t n, rsv; uint32_t sent; } cad_snd_pkt;      // 32 bytes y luego 4 por muestra. pos: numero de la primera; t_us: hora de la PS4 en que el juego la entrego
 
 typedef struct {                           // 80 bytes, 72-90 por segundo
     uint32_t magic, seq; uint64_t key, t_us; float q[4];    // giro x,y,z,w: x derecha, y arriba, se mira hacia -z
@@ -24,7 +28,7 @@ typedef struct {                           // 112 bytes y luego 8 por bloque
     uint32_t magic, frame; uint64_t key; uint16_t idx, count; uint8_t level, state; uint16_t blocks;
     uint32_t first, headseq; uint16_t w, h;                  // primer bloque; cabeza con que se dibujo; tamano original
     float q[4], uv[8]; uint32_t read_us, age_us, game_us, sent;   // lectura; de la entrega al envio; ritmo del juego; total de paquetes enviados
-    uint32_t rsv[2];
+    uint32_t t0[2];                                          // hora de la PS4 en que el juego entrego la imagen: con ella la Quest cuadra el sonido
 } cad_img_pkt;
 typedef char cad_sz1[sizeof(cad_head_pkt) == 80 ? 1 : -1]; typedef char cad_sz2[sizeof(cad_img_pkt) == 112 ? 1 : -1];
 
@@ -36,6 +40,13 @@ typedef struct { uint32_t level, w, h, nrows, nblk, nz; cad_zone z[2]; cad_row r
 static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const float *uv)
 {
     g->level = level; g->w = w; g->h = h; g->nrows = g->nblk = 0;
+    if (level == CAD_FLAT) {
+        uint32_t nx = w / 4, ny = h / 4, bw = (nx + 3) / 4, bh = (ny + 3) / 4;
+        if (w <= h || w < 640 || h < 360 || w > 2048 || h > 1200) return false;
+        g->nz = 1; g->z[0].x0 = g->z[0].y0 = 0; g->z[0].step = 4; g->z[0].nx = (uint16_t)nx; g->z[0].ny = (uint16_t)ny; g->z[1] = g->z[0];
+        for (uint32_t j = 0; j < bh; j++) { cad_row *q = &g->row[g->nrows++]; q->y = (uint16_t)j; q->eye = 0; q->zone = 0; q->b0 = 0; q->n = (uint16_t)bw; q->base = g->nblk; g->nblk += bw; }
+        return true;
+    }
     if (level < 1 || level > CAD_LEVELS || w < 16 || h < 16 || w > 2048 || h > 2048) return false;
     uint32_t st = level == 3 ? 4 : 8;
     g->nz = level == 2 || level >= 4 ? 2 : 1; uint32_t cd = level == 4 ? 4 : 3, cs = level >= 4 ? 1 : 2;

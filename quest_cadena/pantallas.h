@@ -81,7 +81,7 @@ static bool pn_draw(JNIEnv *e, Panel &p, int page, int state)       // al recuer
         } else if (page == 1) {
             pn_logo(g, 700, 50, .55f, CY, VI); pn_name(g, k["nombre"], 700, 300, 70, WH, VI); pn_text(g, "by " + k["firma"], 100, 318, 1200, 34, GR);
             pn_text(g, state == 2 ? "Falta la dirección de la PS4 (ip.txt)" : state ? "PS4 conectada. Esperando la imagen del juego" : "Esperando a la PS4", 100, 410, 1200, 58, state == 2 ? 0xffff6b6b : state ? CY : WH);
-            pn_text(g, "Con imagen: B o Y cambia la nitidez; A o X pone y quita el realce.\nA o X durante 2 segundos: salir de la VR del juego.", 100, 550, 1200, 38, GR); pn_text(g, "B o Y: Acerca de", 100, 720, 1200, 40, VI); pn_text(g, k["aviso"], 100, 815, 1200, 30, GR);
+            pn_text(g, "Con imagen: B o Y, nitidez; A o X, realce; apretar un joystick, centrar la vista.\nB o Y durante 1 segundo: silenciar la TV. A o X, 2 segundos: salir de la VR.", 100, 550, 1200, 38, GR); pn_text(g, "B o Y: Acerca de", 100, 720, 1200, 40, VI); pn_text(g, k["aviso"], 100, 815, 1200, 30, GR);
         } else {
             float y = 70; y += pn_text(g, k["nombre"] + " by " + k["firma"], 110, y, 1180, 62, WH, true, false) + 18; pn_rect(g, 110, y, 260, y + 4, CY); pn_rect(g, 260, y, 410, y + 4, VI);
             pn_text(g, p.about[(size_t)page - 2], 110, y + 34, 1180, 33, 0xffd5dcea, false, false);

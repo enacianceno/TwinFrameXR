@@ -76,3 +76,81 @@ def paron(c, seg, k=0):
     d = c.d; n = c.now() + seg * 1e6
     while c.now() < n: c.step(5)
 c = Chain().play(5); d = c.d; c.up.down = True; paron(c, 118); a = d.v_faking(); paron(c, 4); check("2 minutos sin la Quest: sale", a == 1 and d.v_faking() == 0 and d.k_stop() == 6, (a, d.k_stop()))
+# === PARTE 5: carga con pantalla plana
+class Mem:                                             # memoria legible del juego simulado: 8 KB para bloques de sonido y huecos pequenos
+    def __init__(m, d): m.b = d.i_game(0); m.k = 0
+    def obj(m, n):
+        if n > 64: return m.b + 6400 * 8
+        m.k = (m.k + 1) % 32; return m.b + (7500 + m.k * 8) * 8
+class Plana(Chain):
+    """Como en T4c: el juego deja las gafas y ensena su menu de carga con sceHmdReprojectionStart2dVr."""
+    def plana(c, seg, w=1920, h=1080):
+        d = c.d; s = Mem(d); e = c.now() + seg * 1e6; k = 0; c.pl = getattr(c, "pl", []); ds = [ts_(d.k_eye(2 + i), w, h, w, tile=10) for i in (0, 1)]
+        for x in ds: x[3] |= 0xf2e
+        t2 = s.obj(32); lab = s.obj(8); par = s.obj(48)
+        while c.now() < e:
+            for i in range(8): C.c_uint32.from_address(t2 + 4 * i).value = ds[k & 1][i]
+            U.from_address(par).value = t2; U.from_address(par + 32).value = lab; U.from_address(lab).value = 1
+            n = c.now(); d.h_call(441, par, c.f, 0, 0, 0, 0); c.step(max(.5, 16.68 - (c.now() - n) / 1000)); c.f += 1; k += 1
+c = Plana().play(6); d = c.d; lv = d.k_level(); n0 = c.shown; o = len(c.lv); st = c.stall; c.plana(16); n = c.shown - n0; z = c.lv[o + 3:]
+check("carga de 16 s: la Quest recibe unas 15 imagenes planas por segundo", 200 < n < 260 and set(z) == {6}, (n, set(z), [d.k_flat(i) for i in range(3)]))
+check("sin salir de la VR, sin avisos ni esperas, y el nivel no baja", d.v_faking() == 1 and d.k_level() >= lv and c.stall == st and d.w_wakes() == 0, (d.v_faking(), d.k_level(), lv, c.stall, d.w_wakes()))
+im = c.rx.img(0); check("la imagen llega entera, de 480x270", im.shape[:2] == (270, 480) and im.std() > 5 and c.rx.d.r_n(11) == c.rx.d.r_n(12) == 51, (im.shape, im.std(), c.rx.d.r_n(11)))
+o = len(c.lv); n1 = c.shown; c.play(3); check("al volver el juego vuelve la imagen de gafas, al mismo nivel", c.lv[-1] >= lv and c.shown - n1 > 70 and 6 not in c.lv[o + 6:], (c.lv[-5:], c.shown - n1))
+c.play(2); r = c.s.do("h_summary"); check("y el registro lo cuenta", "planas" in r or "6:" in r, r[-900:])
+# === PARTE 6: sonido
+import struct
+class Mem:                                             # memoria legible del juego simulado: 8 KB para bloques de sonido y huecos pequenos
+    def __init__(m, d): m.b = d.i_game(0); m.k = 0
+    def obj(m, n):
+        if n > 64: return m.b + 6400 * 8
+        m.k = (m.k + 1) % 32; return m.b + (7500 + m.k * 8) * 8
+c = Chain().play(2); d = c.d; s = c.s; M = Mem(d)
+d.a_last.restype = d.a_zero.restype = U; d.a_n.restype = C.c_uint32; AU = 108; OPEN, CLOSE, OUT, OUTS, VOL, ST = range(6)
+for k in range(6): d.h_bind(600 + k, AU + k)
+d.o_libs(12); s.do("h_tick"); check("se ponen los 6 ganchos de sonido", all(d.h_is(600 + k, AU + k) == 2 for k in range(6)), [d.h_is(600 + k, AU + k) for k in range(6)])
+snd = []; class_send = c.cb
+def send(p, n, ip, port):
+    b = C.string_at(p, n)
+    if b[:4] == b"PQA1": snd.append(b); return n
+    c.dn.put(d.d_now(), b); c.out += 1; return n
+c.cb2 = SENDF(send); d.k_init(c.cb2)
+def llama(fn, *a): a = list(a) + [0] * (6 - len(a)); return d.h_call(600 + fn, *a) & 0xffffffff
+def bloque(fmt, n, p, amp=.4):
+    x = amp * np.sin(2 * np.pi * 440 * np.arange(p, p + n) / 48000)
+    if fmt == 5: b = np.zeros((n, 8), np.float32); b[:, 0] = x; b[:, 1] = -x; return b
+    if fmt == 4: return np.stack([x, -x], 1).astype(np.float32)
+    return (np.stack([x, -x], 1) * 32767).astype(np.int16)
+buf = M.obj(8192)
+def toca(h, fmt, n, seg, por_lista=False, amp=.4):
+    e = c.now() + seg * 1e6; p = toca.p
+    while c.now() < e:
+        b = bloque(fmt, n, p, amp).tobytes(); C.memmove(buf, b, len(b)); p += n
+        if por_lista: L = M.obj(16); C.c_int32.from_address(L).value = h; U.from_address(L + 8).value = buf; r = llama(OUTS, L, 1)
+        else: r = llama(OUT, h, buf)
+        assert r == 256; toca.ult = d.a_last(0); assert bytes(C.string_at(buf, len(b))) == b, "se tocaron los datos del juego"
+        for _ in range(max(1, n // 256)): c.step(n / 48 / max(1, n // 256)); d.a_send()
+    toca.p = p
+toca.p = 0
+h = llama(OPEN, 0xff, 0, 0, 256, 48000, 5); toca(h, 5, 256, .5); check("la Quest no lo ha pedido: no se envia nada y la TV recibe lo suyo", not snd and toca.ult == buf and d.a_n(0) == 0)
+c.flags = 2; c.step(100); toca(h, 5, 256, 2); a = [struct.unpack_from("<IIQQHHI", b) for b in snd]; pos = sorted({x[1] for x in a})
+check("pedido: sale todo, sin huecos y con copia", 360 < len(pos) < 390 and all(y - x == 256 for x, y in zip(pos, pos[1:])) and len(a) > 1.95 * len(pos), (len(pos), len(a)))
+m = {x[1]: np.frombuffer(b[32:], np.int16).reshape(-1, 2) for x, b in zip(a, snd)}; w = np.concatenate([m[p] for p in pos]); q = np.abs(np.fft.rfft(w[:, 0] * np.hanning(len(w)))); f = q.argmax() * 48000 / len(w)
+check("48 kHz estereo sin comprimir, igual que lo que suena en la TV", abs(f - 440) < 2 and abs(int(np.abs(w[:, 0]).max()) - 13107) < 8 and np.abs(w[:, 0].astype(int) + w[:, 1]).max() <= 1 and all(len(b) == 1056 for b in snd), (f, np.abs(w[:, 0]).max()))
+u = np.array([(x[1], x[3]) for x in a], float); z = np.polyfit(u[:, 0], u[:, 1] - u[0, 1], 1); e_ = np.abs(u[:, 1] - u[0, 1] - np.polyval(z, u[:, 0])).max(); check("la hora de cada trozo es la de la PS4", e_ < 1500 and abs(z[0] - 20.83) < .7, (e_, z))
+check("la TV sigue recibiendo el bloque del juego", toca.ult == buf and d.a_n(2) == 0)
+c.flags = 2 | 4; c.step(100); toca(h, 5, 256, .5); check("silenciar la TV: recibe ceros, el juego no nota nada y la Quest sigue oyendo", toca.ult == d.a_zero() and len(snd) > len(a) + 150, len(snd) - len(a))
+toca(h, 5, 256, .3, True); check("tambien si entrega por lista", toca.ult == d.a_zero())
+hv = llama(OPEN, 0xff, 2, 0, 256, 48000, 0); k = d.a_n(0); r = llama(OUT, hv, buf); check("la voz del chat ni se envia ni se calla", d.a_last(0) == buf and d.a_n(0) == k)
+c.up.down = True; c.step(3500); n = len(snd); toca(h, 5, 256, 1); check("si se va la Quest, vuelve el sonido a la TV y no se envia", toca.ult == buf and len(snd) == n, len(snd) - n); c.up.down = False; c.flags = 2; c.step(300)
+llama(CLOSE, h); h2 = llama(OPEN, 0xff, 0, 0, 1024, 48000, 1); snd.clear(); toca(h2, 1, 1024, 1.5); check("cierra y abre otro de 1024 en 16 bits: sigue", len(snd) > 500, len(snd))
+v = M.obj(32); [C.c_int32.from_address(v + 4 * i).__setattr__("value", 16384) for i in range(8)]; llama(VOL, h2, 3, v); snd.clear(); toca(h2, 1, 1024, .5); x = max(int(np.abs(np.frombuffer(b[32:], np.int16)).max()) for b in snd[8:]); check("respeta el volumen que pone el juego", abs(x - 6553) < 20, x)
+d.h_removef(); check("al retirarse, el juego queda con las funciones de siempre", all(d.h_is(600 + k, AU + k) == 1 for k in range(6)))
+# === PARTE 7: sonido de un puerto abierto antes de los ganchos (reutiliza las definiciones de la parte 6, que escribe pruebas/ejecuta.py)
+exec(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "partida_6.py"), encoding="utf-8").read().split('h = llama(OPEN')[0].rsplit("import struct", 1)[1].replace("check(", "(lambda *a: None)("))
+for fmt, n, ch in ((5, 256, 8), (4, 512, 2), (1, 1024, 2)):
+    c = None; exec("c = Chain().play(1); d = c.d; s = c.s; d.a_last.restype = d.a_zero.restype = U; d.a_n.restype = C.c_uint32"); [d.h_bind(600 + k, AU + k) for k in range(6)]; d.o_libs(12); s.do("h_tick"); snd.clear(); c.cb2 = SENDF(send); d.k_init(c.cb2); d.a_chan(ch); M = Mem(d); buf = M.obj(8192)
+    c.flags = 2; c.step(200); toca(0x20000007, fmt, n, 5); check(f"deducido: {ch} canales, formato {fmt}, {n} muestras", d.a_n(8) == 1 and d.a_n(6) == fmt and d.a_n(7) == n and len(snd) > 100, [d.a_n(i) for i in (8, 6, 7, 0)])
+# === PARTE 8: formato que no se reconoce
+exec(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "partida_6.py"), encoding="utf-8").read().split('h = llama(OPEN')[0].rsplit("import struct", 1)[1].replace("check(", "(lambda *a: None)("))
+d.a_chan(5); c.flags = 2; c.step(200); snd.clear(); toca(0x20000009, 4, 256, 12); check("canales raros: no se envia, la TV suena igual y queda apuntado", not snd and toca.ult == buf and "SONIDO NO RECONOCIDO" in c.s.out, len(snd))

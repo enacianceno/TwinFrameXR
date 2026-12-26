@@ -73,8 +73,13 @@ typedef struct {
     uint64_t (*gpu_mem)(uint32_t n);                    // memoria a cero legible por la GPU; 0 = no hay
 } hs_api;
 
+#ifdef CADENA                       // sonido.h
+#define HS_NFUNC      114
+#define HS_NLIB       9
+#else
 #define HS_NFUNC      108
 #define HS_NLIB       8
+#endif
 #define HS_MAX_SLOTS  256
 #define HS_RING       1024            // potencia de 2
 #define HS_PAGE       0x4000ull
@@ -112,9 +117,13 @@ typedef struct {
     bool     has_info, faked, held;
 } hs_event;
 
-enum { HS_HMD, HS_SYSMODULE, HS_DIALOG, HS_CAMERA, HS_TRACKER, HS_VIDEO, HS_USER, HS_GNM };
+enum { HS_HMD, HS_SYSMODULE, HS_DIALOG, HS_CAMERA, HS_TRACKER, HS_VIDEO, HS_USER, HS_GNM, HS_AUDIO };
 static const char *const hs_libname[HS_NLIB] = { "libSceHmd", "libSceSysmodule", "libSceHmdSetupDialog",
-    "libSceCamera", "libSceVrTracker", "libSceVideoOut", "libSceUserService", "libSceGnmDriver" };
+    "libSceCamera", "libSceVrTracker", "libSceVideoOut", "libSceUserService", "libSceGnmDriver",
+#ifdef CADENA
+    "libSceAudioOut",
+#endif
+};
 
 // Firmas: shadPS4 264d6b7, src/core/libraries/hmd/hmd.h y hmd.cpp.
 static __attribute__((used)) hs_func hs_f[HS_NFUNC] = {
@@ -234,6 +243,14 @@ static __attribute__((used)) hs_func hs_f[HS_NFUNC] = {
     { "sceGnmSdmaCopyTiled", -1, 0, 0, 0, 0, 0, 0, HS_GNM },
     { "sceGnmSdmaCopyWindow", -1, 0, 0, 0, 0, 0, 0, HS_GNM },
     { "sceGnmSdmaFlush", -1, 0, 0, 0, 0, 0, 0, HS_GNM },
+#ifdef CADENA
+    { "sceAudioOutOpen", -1, 6, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "sceAudioOutClose", -1, 1, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "sceAudioOutOutput", -1, 2, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "sceAudioOutOutputs", -1, 2, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "sceAudioOutSetVolume", -1, 3, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "sceAudioOutGetPortState", -1, 2, 0, 0, 0, 0, 0, HS_AUDIO },
+#endif
 };
 static hs_api   hs;
 // Tiempo desde `from`; 0 si es posterior a t. En T2k una resta sin esto dio un numero enorme: avisos sin motivo y corte inmediato.
@@ -243,7 +260,11 @@ static size_t   hs_nslots;
 static hs_event hs_ring[HS_RING];
 static volatile uint32_t hs_head, hs_tail, hs_dropped;
 static volatile int32_t  hs_inside;     // hilos dentro de un gancho
-static int32_t  hs_mod[HS_NLIB] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static int32_t  hs_mod[HS_NLIB] = { -1, -1, -1, -1, -1, -1, -1, -1,
+#ifdef CADENA
+    -1,
+#endif
+};
 static volatile bool hs_closed;              // ya retirados: no volver a instalar
 static uint32_t hs_scans;
 static uint64_t hs_scan_bytes, hs_scan_us, hs_next_scan, hs_loaded_us;
@@ -546,10 +567,17 @@ static bool hs_can_write(uint64_t p, uint32_t n)
 #include "transparent.h"
 #include "gnmtap.h"
 #include "gpujob.h"
+#ifdef CADENA
+#include "sonido.h"
+#else
+#define SN_HOOKS
+#define SN_N 0
+static void sn_summary(void) { }
+#endif
 static const hs_fn hs_hooks[HS_NFUNC] = { hs_hook_0, hs_hook_1, hs_hook_2, hs_hook_info, hs_hook_4, sm_hook_load,
     hs_hook_6, dl_hook_open, dl_hook_update, dl_hook_getstatus, dl_hook_result, dl_hook_close, dl_hook_term,
-    OB_HOOKS, TR_HOOKS, GN_HOOKS };
-_Static_assert(OB_FIRST + OB_N == TR_FIRST && TR_FIRST + TR_N == GN_FIRST && GN_FIRST + GN_N == HS_NFUNC, "tabla");
+    OB_HOOKS, TR_HOOKS, GN_HOOKS SN_HOOKS };
+_Static_assert(OB_FIRST + OB_N == TR_FIRST && TR_FIRST + TR_N == GN_FIRST && GN_FIRST + GN_N + SN_N == HS_NFUNC, "tabla");
 
 // --- lado del hilo de observacion --------------------------------------------
 // Cambia un puntero con CAS. 0 = hecho; 1 = ya no valia `from`; <0 = error.

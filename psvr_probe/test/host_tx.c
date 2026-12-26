@@ -35,6 +35,18 @@ X uint32_t t_draw(const uint8_t *cubes, uint32_t N, uint32_t level, uint32_t w, 
     for (int i = 0; i < 4; i++) h.q[i] = q[i]; for (int i = 0; i < 8; i++) h.uv[i] = uv[i];
     h.count = (uint16_t)((g.nblk + CAD_BLKS - 1) / CAD_BLKS); return h.count;
 }
+// Pantalla plana de las cargas: img es una imagen de 480x270 en RGB.
+X uint32_t t_flat(const uint8_t *img, uint32_t frame)
+{
+    static const float uv[8] = { 1, 1, .5f, .5f, 1, 1, .5f, .5f }; if (!cad_make(&g, CAD_FLAT, 1920, 1080, uv)) return 0;
+    for (uint32_t i = 0; i < g.nrows; i++) for (uint32_t b = 0; b < g.row[i].n; b++) {
+        uint8_t p[48]; for (uint32_t j = 0; j < 16; j++) { uint32_t y = g.row[i].y * 4u + j / 4; const uint8_t *s = img + ((y > 269 ? 269 : y) * 480 + b * 4 + (j & 3)) * 3; for (int c = 0; c < 3; c++) p[j * 3 + c] = s[c]; }
+        blk[g.row[i].base + b] = cad_enc(p);
+    }
+    h.magic = CAD_MAGIC_F; h.key = CAD_KEY; h.frame = frame; h.headseq = 0; h.level = CAD_FLAT; h.state = 1; h.w = 1920; h.h = 1080; h.game_us = 16683; h.q[0] = h.q[1] = h.q[2] = 0; h.q[3] = 1;
+    for (int i = 0; i < 8; i++) h.uv[i] = uv[i];
+    h.count = (uint16_t)((g.nblk + CAD_BLKS - 1) / CAD_BLKS); return h.count;
+}
 X uint32_t t_packet(uint32_t i, uint8_t *o, uint32_t read_us, uint32_t age_us)
 {
     uint32_t f = i * CAD_BLKS, k = g.nblk - f < CAD_BLKS ? g.nblk - f : CAD_BLKS; h.idx = (uint16_t)i; h.first = f; h.blocks = (uint16_t)k; h.sent = ++sent; h.read_us = read_us; h.age_us = age_us;

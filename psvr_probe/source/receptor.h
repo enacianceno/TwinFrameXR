@@ -10,7 +10,7 @@
 #define RX_H 448
 #define RX_WIN 256u                              // un paquete se da por perdido cuando han pasado otros 256: asi el desorden no cuenta y la cuenta nunca baja
 typedef struct {
-    uint32_t frame, headseq, level, w, h, read_us, age_us, game_us, got, want; float q[4], uv[8];
+    uint32_t frame, headseq, level, w, h, read_us, age_us, game_us, got, want, t0[2]; float q[4], uv[8];
     cad_geo g; uint64_t at; uint32_t fixed;      // fixed: bloques que no llegaron y se rellenaron con la propia imagen
     uint8_t px[2][2][RX_H][RX_W][4];             // ojo, zona
 } rx_img;
@@ -112,7 +112,7 @@ static int rx_packet(rx_state *s, const uint8_t *b, int32_t n, uint64_t now, rx_
     cad_img_pkt p; int r = 0; rx_img *w = &s->work;
     if (n < (int32_t)sizeof p) { s->bad++; return 0; }
     memcpy(&p, b, sizeof p);
-    if (p.magic != CAD_MAGIC_F || p.key != CAD_KEY || !p.count || p.count > CAD_MAXPK || p.idx >= p.count || p.blocks > CAD_BLKS || n != (int32_t)(sizeof p + p.blocks * 8u) || !rx_ok_q(p.q) || p.w < 16 || p.h < 16 || p.w > 1536 || p.h > 1536) { s->bad++; return 0; }
+    if (p.magic != CAD_MAGIC_F || p.key != CAD_KEY || !p.count || p.count > CAD_MAXPK || p.idx >= p.count || p.blocks > CAD_BLKS || n != (int32_t)(sizeof p + p.blocks * 8u) || !rx_ok_q(p.q) || p.w < 16 || p.h < 16 || p.w > 2048 || p.h > 1536) { s->bad++; return 0; }
     // perdidas por numero de paquete, tolera desorden
     if (!rx_count(s, p.sent)) return 0;
     if (s->frames && (int32_t)(p.frame - s->last_done) <= 0 && p.frame + 1000 > s->last_done) { s->old++; return 0; }   // tarde: esa imagen ya se mostro
@@ -121,7 +121,7 @@ static int rx_packet(rx_state *s, const uint8_t *b, int32_t n, uint64_t now, rx_
         if (w->g.level != p.level || w->g.w != p.w || w->g.h != p.h) { memset(w->px, 0, sizeof w->px); if (!cad_make(&w->g, p.level, p.w, p.h, p.uv)) { w->g.level = 0; s->bad++; return r; } }
         s->open = true; s->shown_got = 0; memset(s->seen, 0, sizeof s->seen);
         w->frame = p.frame; w->headseq = p.headseq; w->level = p.level; w->w = p.w; w->h = p.h; w->read_us = p.read_us; w->age_us = p.age_us; w->game_us = p.game_us; w->got = 0; w->want = p.count; w->at = now;
-        memcpy(w->q, p.q, sizeof w->q); memcpy(w->uv, p.uv, sizeof w->uv);
+        memcpy(w->t0, p.t0, sizeof w->t0); memcpy(w->q, p.q, sizeof w->q); memcpy(w->uv, p.uv, sizeof w->uv);
     }
     if (s->seen[p.idx] || p.count != w->want || p.first != p.idx * CAD_BLKS || p.first + p.blocks > w->g.nblk) return r;
     s->seen[p.idx] = 1; w->got++; s->last_pk = now;

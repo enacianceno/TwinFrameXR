@@ -10,7 +10,7 @@ static uint64_t vr_sim_addr(uint64_t x);   // las direcciones de Windows no cabe
 int _fltused;
 #define X __declspec(dllexport)
 #define N 8192
-static uint8_t eyes[4][6488064] __attribute__((aligned(4096))); static int eyes_no;   // imagenes de tamano real
+static uint8_t eyes[4][8355840] __attribute__((aligned(4096))); static int eyes_no;   // imagenes de tamano real
 static uint64_t raw[N + 2048];                  // "datos de eboot.bin": 4 paginas alineadas
 #define game ((uint64_t *)(((uint64_t)raw + 0x3fff) & ~0x3fffull))
 static uint64_t vr_sim_addr(uint64_t x) { return x | ((uint64_t)raw & ~((1ull << 46) - 1)); }
@@ -149,10 +149,22 @@ static uint64_t gpu_ding(uint64_t b) { gpu_take(); uint64_t r = gpu_ding1(b); gp
 static uint64_t s7(ARGS) { if (gpu_on && gpu_vq && a == gpu_vq) return gpu_ding(b); return MIX(2007); }
 static uint64_t s9(ARGS) { if (gpu_on) return gpu_map(a, b, c, d, e, f); return MIX(2009); }
 SF(0) SF(1) SF(2) SF(3) SF(4) SF(5) SF(6) SF(8) SF(10) SF(11) SF(12) SF(13) SF(14) SF(15) SF(16)
+// Sonido simulado: puertos que tardan lo que dura su bloque y apuntan lo que les llega.
+static uint32_t au_opens, au_n, au_chan = 8; static uint64_t au_ptr; static int32_t au_h[4]; static const void *au_last[4];
+static uint64_t a0(ARGS) { NOARGS; return 0x20000000ull | (uint32_t)b << 16 | ++au_opens; }
+static uint64_t a1_(ARGS) { NOARGS; return 0; }
+static uint64_t a2_(ARGS) { NOARGS; au_n++; au_h[0] = (int32_t)a; au_last[0] = (void *)b; return 256; }
+static uint64_t a3_(ARGS) { NOARGS; au_n++; for (uint32_t i = 0; i < (uint32_t)b && i < 4; i++) { au_h[i] = *(int32_t *)(a + i * 16); au_last[i] = *(void **)(a + i * 16 + 8); } au_ptr = a; return 256; }
+static uint64_t a4_(ARGS) { NOARGS; return 0 * a; }
+static uint64_t a5_(ARGS) { NOARGS; ((uint32_t *)b)[0] = 1 | au_chan << 16; return 0; }
 static const hs_fn lib[HS_NFUNC] = { l0, l1, l2, l3, l4, ld, g0, g1, g2, g3, g4, g5, g6,
     o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11, o12, o13, o14, o15, o16, o17, o18, o19, o20, o21, o22, o23, o24, o25, o26, o27, o28, o29, o30, o31, o32, o33, o34, o35, o36, o37, o38, o39, o40, o41, o42, o43, o44, o45, o46, o47, o48, o49, o50, o51, o52, o53, o54, o55, o56, o57, o58, o59, o60, o61, o62, o63,
     t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13,
-    s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16 };
+    s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16 
+#ifdef CADENA
+    , a0, a1_, a2_, a3_, a4_, a5_
+#endif
+};
 static int trk_bind, trk_loaded;
 static char inv_fake[INV_N];   // direcciones inventadas para el inventario
 // El cargador: rellena los punteros del juego (huecos 200+fn), como el enlazador de la consola.
@@ -490,6 +502,12 @@ X uint64_t k_eye(int i) { return (uint64_t)eyes[i]; }
 X void k_noread(int v) { eyes_no = v; }
 X uint32_t k_work(void) { return cad_worker(); }
 X uint64_t k_loop(volatile int *stop) { uint64_t n = 0; while (!*stop) { cad_worker(); n++; } return n; }
+X uint32_t a_n(int i) { return i == 0 ? sn_blocks : i == 1 ? sn_sent : i == 2 ? sn_muted : i == 3 ? sn_src : i == 4 ? sn_w : i == 5 ? sn_np : i == 6 ? sn_p[0].fmt : i == 7 ? sn_p[0].len : i == 8 ? sn_p[0].known : i == 9 ? au_n : sn_skip; }
+X uint64_t a_last(int i) { return (uint64_t)au_last[i]; }
+X uint64_t a_zero(void) { return (uint64_t)sn_zero; }
+X void a_send(void) { sn_send(); }
+X void a_chan(uint32_t c) { au_chan = c; }
+X uint32_t k_flat(int i) { return i == 0 ? cad_flat_n : i == 1 ? cad_flat_ab : cad_flat_go; }
 X uint32_t k_state(void) { return cad_st; }
 X uint32_t k_level(void) { return cad_level_now; }
 X void k_setlevel(uint32_t v) { cad_level_now = v; }

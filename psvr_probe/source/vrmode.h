@@ -69,6 +69,7 @@ static const char *vr_phase(void) { return hs_faking() ? (vr_mark_at ? "TRAS_AVI
 enum { OB_CAM_OPEN = 1 };
 static const char *et_name(void);                 // medida.h
 static uint32_t gj_avoid; static void gj_frame(uint64_t t); static void gj_tick(uint64_t t); static void gj_summary(void);   // gpujob.h
+static bool cad_is_flat(bool two, const vr_tex *a); static void cad_flat_frame(uint64_t t, uint32_t n, const vr_tex *a, uint32_t w3); static bool cad_flat_on(void);
 static void cad_frame(uint64_t t, uint32_t n, bool big, const vr_tex *a, const vr_tex *b, const float *uv, const float *pose, uint32_t w3); static void cad_tick(uint64_t t); static void cad_forget(void); static bool cad_gone(uint64_t t);   // cadena.h
 static volatile uint32_t cad_exit_n;
 static void md_frame(uint64_t t, bool big, uint32_t n, uint64_t label, const vr_tex *a, const vr_tex *b);
@@ -483,9 +484,16 @@ static uint64_t vr_start(bool two, uint64_t p, uint64_t pose, uint64_t flip)
     // El fotograma anterior aun no se ha devuelto al juego: sus texturas siguen quietas y terminadas.
     if (vr_cur.n && (vr_samples < 3 || vr_urgent || hs_since(t, vr_last_sample) >= VR_GAP_US)) vr_sample("juego");
     bool big = vr_tex_watch(n, two, (const uint32_t *)tl, (const uint32_t *)tr);
-    { vr_tex a, b; vr_decode((const uint32_t *)tl, &a); vr_decode((const uint32_t *)tr, &b); md_frame(t, big, n, label, &a, &b); if (big) gj_frame(t);
+    { vr_tex a, b; vr_decode((const uint32_t *)tl, &a); vr_decode((const uint32_t *)tr, &b); 
 #ifdef CADENA
-      cad_frame(t, n, big && two, &a, &b, (const float *)(p + 24), two && vr_can(pose, 28, VR_RD, NULL) ? (const float *)pose : NULL, ((const uint32_t *)tl)[3]);
+      // Cargas: el juego entrega una sola imagen plana. n empieza de cero en cada tipo de entrega: a la Quest va la suma, que siempre crece.
+      bool flat = cad_is_flat(two, &a); uint32_t all = vr_starts + vr_starts2d;
+      if (cad_flat_on() && !flat) md_quit();                 // se acabo la carga: nadie sigue leyendo esa imagen
+      if (!flat || !cad_flat_on()) md_frame(t, big, n, label, &a, &b);
+      if (flat) cad_flat_frame(t, all, &a, ((const uint32_t *)tl)[3]);
+      else cad_frame(t, all, big && two, &a, &b, (const float *)(p + 24), two && vr_can(pose, 28, VR_RD, NULL) ? (const float *)pose : NULL, ((const uint32_t *)tl)[3]);
+#else
+      md_frame(t, big, n, label, &a, &b); if (big) gj_frame(t);
 #endif
     }
     vr_track(label);

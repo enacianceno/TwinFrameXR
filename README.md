@@ -9,7 +9,7 @@ Tiene dos partes:
 - **Plugin para la PS4** (`psvr_probe`, en C). Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la reduce y la comprime en el procesador y la envía por UDP (puerto 9777).
 - **App para la Quest** (`quest_cadena`, en C++ con OpenXR). Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba y devuelve a la PS4 el giro de la cabeza.
 
-Versión de este código: **v1.29**.
+Versión de este código: **v1.30**.
 
 ## Estado: experimental
 
@@ -27,6 +27,7 @@ Funciona, pero es un prototipo hecho y probado por una sola persona con un solo 
 | v1.27 | T4a, 25-12-2026 | Misión jugada con imagen en vivo; 25,5 imágenes por segundo en la Quest |
 | v1.28 | T4b, 25-12-2026 | Misión jugada; 28,7 imágenes por segundo y centro más nítido |
 | v1.29 | T4c, 25-12-2026 | Misión jugada; 28,2 imágenes por segundo y zona nítida más ancha |
+| v1.30 | T4d, 25-12-2026 | Misión jugada con sonido y pantalla de carga; 27,6 imágenes por segundo |
 
 Los detalles están en [docs/VERSIONES.md](docs/VERSIONES.md). Ningún otro modelo de consola, firmware, visor o juego está probado.
 
@@ -35,8 +36,8 @@ Los detalles están en [docs/VERSIONES.md](docs/VERSIONES.md). Ningún otro mode
 - **Calidad:** la imagen llega muy reducida. Solo el centro se acerca a la nitidez original.
 - **Ritmo y retraso:** unas 25 a 29 imágenes por segundo, y unos 90 a 100 ms desde que mueves la cabeza hasta que se ve. La Quest corrige el giro, pero no lo que se mueve dentro del juego.
 - **Cabeza:** solo se envía el giro. Acercarse o inclinarse no hace nada.
-- **Sin sonido en la Quest:** se oye por la TV.
-- **Cargas y menús planos:** no se ven en la Quest.
+- **Sonido:** llega mezclado a estéreo. No se envían el chat de voz ni el altavoz del mando.
+- **Cargas:** se ven en una pantalla plana de 480x270, a unas 15 imágenes por segundo.
 - **Estabilidad:** el juego puede cerrarse. Haz antes una copia de tu partida.
 - **Red:** los datos van sin cifrar y sin contraseña. Úsalo solo en una red doméstica de confianza, nunca por internet.
 - **Un intento por permiso:** el plugin crea `spoof_usado_*.txt` al empezar y no vuelve a fingir hasta que lo borres.
@@ -79,6 +80,7 @@ Solo para quien ya tiene su propia consola con GoldHEN, su propio juego y sabe r
 3. Instala la app en la Quest y escribe la dirección de tu PS4 en `ip.txt`, dentro de la carpeta privada de la app (`files/`). Sin ese archivo la app no envía nada a nadie.
 4. Abre la app y después el juego. El plugin espera a que el menú esté estable durante un minuto, avisa en la TV y entonces activa la VR.
 5. **A o X durante 2 segundos:** salir de la VR. **B o Y:** cambiar el nivel de imagen.
+6. **B o Y durante 1 segundo:** pasar de sonido en la Quest y la TV a solo la Quest o solo la TV. **Apretar un joystick:** centrar la vista.
 
 Para desactivarlo, vacía `plugins.ini` y pon `spoof=0`.
 

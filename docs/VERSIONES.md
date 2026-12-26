@@ -23,15 +23,23 @@ Primera partida entera por WiFi.
 - El juego bajó a unos 56,6 fotogramas por segundo en el nivel 5.
 - Incluye un compresor ETC2 para la GPU de la PS4 que solo se compila sin `-Partida`. **Está probado en el PC, no en la consola.**
 
+## v1.30 (prueba T4d, 25-12-2026)
+
+- Sonido del juego en la Quest, a 48 kHz en estéreo y sin comprimir. Se capturó durante los 9 minutos y medio de VR, con 3 huecos muy breves.
+- Las cargas se ven en una pantalla plana. En la prueba se vio entera una de 16 segundos.
+- Centrar la vista apretando un joystick.
+- 8 min 35 s de misión, 27,6 imágenes por segundo y 102 ms de retraso normal (117 ms en el peor 5 %). Paquetes perdidos: 0,19 %.
+- El juego siguió por debajo de 60 fotogramas por segundo en el nivel 5: unos 56,2, con un tramo de 30 segundos a unos 50.
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
 
 - **App:** todo el contenido del paquete es idéntico, byte a byte, al que se instaló. Cambia la firma.
-- **Plugin:** el `.prx` es idéntico, byte a byte, al que se usó en T4c.
+- **Plugin:** el `.prx` es idéntico, byte a byte, al que se usó en T4d.
 
 Lo que sí se cambió, sin efecto en los compilados:
 
 - Aviso de licencia en cada archivo, y rutas y firma en `config.local.env`.
 - En las pruebas, un identificador de usuario y una dirección de red pasan a ser inventados, y las imágenes del juego se sustituyen por `pruebas/escena.py`.
-- `quest_cadena/ps4_imitada.py` no se guardó con esta versión. Es la de la v1.28 con un tamaño de imagen ajustado, y se ha comprobado que funciona. Es una herramienta del PC: no forma parte del plugin ni de la app.
+- En `test_partida.py`, dos partes leían un archivo temporal de otra. Ahora usan el que prepara `pruebas/ejecuta.py`.

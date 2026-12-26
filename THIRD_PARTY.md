@@ -42,7 +42,7 @@ De aquí salen **datos de la interfaz**: firmas de funciones, tamaños y posicio
 
 | Proyecto | Licencia | Con GPLv3 | Qué se tomó |
 |---|---|---|---|
-| [shadPS4](https://github.com/shadps4-emu/shadPS4) | GPL-2.0-or-later | Compatible (por «or later») | Firmas, estructuras y valores de visor, seguimiento, cámara, vídeo y GPU, y reglas del orden de la imagen en memoria |
+| [shadPS4](https://github.com/shadps4-emu/shadPS4) | GPL-2.0-or-later | Compatible (por «or later») | Firmas, estructuras y valores de visor, seguimiento, cámara, vídeo, sonido y GPU, y reglas del orden de la imagen en memoria |
 | [AstroQuest](https://github.com/bigmak94/AstroQuest) | GPL-2.0-or-later en los archivos consultados | Compatible (por «or later») | Valores del visor y encuadre de los ojos |
 | [Ghost VR](https://github.com/theghostonline1/Ghost-VR) | GPL-3.0-or-later | Compatible | Estructuras, ejes, ritmo de la cámara |
 | [AnyPS5](https://github.com/boykopovar/AnyPS5) | **GPL-2.0-only** | **Incompatible si se copiara código** | Unos pocos datos medidos y publicados en sus incidencias, como el error de «cola en uso» y el tamaño del anillo de órdenes. Ningún código |
