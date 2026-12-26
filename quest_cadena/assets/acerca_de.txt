@@ -1,0 +1,20 @@
+{lema}
+{desarrollo}
+{proyecto}
+{aviso}
+
+Proyecto experimental, gratuito y de distribución libre.
+
+Proyecto independiente. No está afiliado, patrocinado ni aprobado por Sony, Meta, Electronic Arts, Lucasfilm ni Anthropic. Las marcas pertenecen a sus dueños.
+No incluye juegos ni software de la consola.
+Se ofrece sin garantía; úsalo bajo tu responsabilidad.
+---
+Software de terceros en esta aplicación
+
+OpenXR (cabeceras y cargador 1.1). © The Khronos Group Inc. Licencia Apache 2.0 (las cabeceras, Apache 2.0 o MIT). El cargador incluye JsonCpp, licencia MIT.
+
+android_native_app_glue. © The Android Open Source Project. Licencia Apache 2.0.
+
+libc++ y libc++abi. © LLVM Project. Licencia Apache 2.0 con excepciones de LLVM.
+
+Texto de la licencia: apache.org/licenses/LICENSE-2.0

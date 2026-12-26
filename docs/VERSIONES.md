@@ -16,15 +16,22 @@ Primera partida entera por WiFi.
 - Aguanta mejor los cortes de red: la vista no volvió al frente ninguna vez.
 - 8 min 49 s de misión, 28,7 imágenes por segundo y 88 ms de retraso normal (158 ms en el peor 5 %). Paquetes perdidos: 0,43 %.
 
+## v1.29 (prueba T4c, 25-12-2026)
+
+- Nivel 5: zona nítida de 43 grados. Presentación, panel de espera y «Acerca de» en la app. Un toque corto de A o X pone o quita el realce.
+- 28,2 imágenes por segundo y 102 ms de retraso normal (116 ms en el peor 5 %) en la misión. Paquetes perdidos: 0,10 %.
+- El juego bajó a unos 56,6 fotogramas por segundo en el nivel 5.
+- Incluye un compresor ETC2 para la GPU de la PS4 que solo se compila sin `-Partida`. **Está probado en el PC, no en la consola.**
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
 
 - **App:** todo el contenido del paquete es idéntico, byte a byte, al que se instaló. Cambia la firma.
-- **Plugin:** el ELF es idéntico, byte a byte. El `.prx` solo difiere en la ruta de compilación que la herramienta guarda dentro.
+- **Plugin:** el `.prx` es idéntico, byte a byte, al que se usó en T4c.
 
 Lo que sí se cambió, sin efecto en los compilados:
 
 - Aviso de licencia en cada archivo, y rutas y firma en `config.local.env`.
 - En las pruebas, un identificador de usuario y una dirección de red pasan a ser inventados, y las imágenes del juego se sustituyen por `pruebas/escena.py`.
-- `test_modwatch.py`, `test_png.py` y los scripts no estaban en la carpeta de esta versión. Se toman de la carpeta de trabajo, donde su fecha es anterior a esta versión. Falta `test_gpujob.py`: necesita un script de análisis del que no se conserva la versión de entonces.
+- `quest_cadena/ps4_imitada.py` no se guardó con esta versión. Es la de la v1.28 con un tamaño de imagen ajustado, y se ha comprobado que funciona. Es una herramienta del PC: no forma parte del plugin ni de la app.

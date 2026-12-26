@@ -1,0 +1,10 @@
+# Nombre, firma y textos de la presentacion. Una linea por dato: clave=valor. Tras cambiarlo: bash compila.sh
+nombre=TwinFrameXR
+firma=OneLunchMan
+lema=Different hardware. Shared reality.
+desarrollo=AI-assisted development with Claude Code
+proyecto=Independent Homebrew Project © 2026
+aviso=Not affiliated with or endorsed by Sony, Meta or Anthropic.
+segundos=3
+color1=22e0ff
+color2=9b5cff

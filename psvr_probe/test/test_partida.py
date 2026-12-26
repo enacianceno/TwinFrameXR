@@ -29,15 +29,31 @@ c = Chain(yaw=lambda s: 30 * math.sin(s), up=Mudo(5, .93, True, seed=2)).play(24
 check("cabeza retenida 0,93 s: la imagen no se corta y no vuelve al frente", max(iv[30:]) < 120 and d.k_n(6) == 0, (max(iv[30:]), d.k_n(6)))
 r = c.s.do("h_summary"); q = re.search(r"cabeza_peor_retraso_us=(\d+) cabezas_tarde=(\d+) peor_pausa_sin_escuchar_us=(\d+)", r); q = [int(x) for x in q.groups()]; check("y el registro dice que fue la red, no nuestro hilo", 800000 < q[0] < 1000000 and q[1] > 200 and q[2] < 30000, q)
 # === PARTE 1b: automatico
-c = Chain().play(5); d = c.d; a = d.k_level(); c.play(9); b = d.k_level(); c.play(13); check("automatico: empieza en el 2 y sube solo al 3 y al 4", (a, b, d.k_level()) == (2, 3, 4) and d.k_down() == 0 and c.stall == 0, (a, b, d.k_level()))
-c.play(12); check("y se queda en el 4", d.k_level() == 4); c.dn.a = (4, 3, .3, 0); c.play(9.5); e = d.k_level(); c.dn.a = (4, 3, 0, 0); c.play(12); f = d.k_level(); c.play(14); check("30 % de perdidas: baja al 3, y no vuelve al 4 hasta pasados 20 s buenos", (e, f, d.k_level()) == (3, 3, 4), (e, f, d.k_level()))
+c = Chain().play(5); d = c.d; a = d.k_level(); c.play(12); check("automatico: empieza en el 4 y sube solo al 5", (a, d.k_level()) == (4, 5) and d.k_down() == 0 and c.stall == 0, (a, d.k_level()))
+c.play(12); check("y se queda en el 5", d.k_level() == 5); c.dn.a = (4, 3, .3, 0); c.play(9.5); e = d.k_level(); c.dn.a = (4, 3, 0, 0); c.play(12); f = d.k_level(); c.play(14); check("30 % de perdidas: baja al 4, y no vuelve al 5 hasta pasados 20 s buenos", (e, f, d.k_level()) == (4, 4, 5), (e, f, d.k_level()))
+# === PARTE 1c: lectura lenta
+def tramos(c): return [k for i, k in enumerate(c.lv) if i == 0 or k != c.lv[i - 1]]
+c = Chain(fila=268); d = c.d; c.play(16); a = tramos(c); n5 = [i for i, k in enumerate(c.lv) if k == 5]; nb = c.s.out.count("BAJA por lectura lenta"); c.play(10)
+check("si el 5 tarda demasiado en leerse, vuelve solo al 4, con imagen", "CADENA SUBE nivel=5" in c.s.out.replace("  ", " ") and nb == 1 and d.k_level() == 4 and c.lv.count(4) > 300 and c.stall == 0, (a, nb, d.k_level(), c.lv.count(4)))
+# === PARTE 1f: no insiste
+c = Chain(fila=268); d = c.d; c.play(78); n0 = c.s.out.count("BAJA por lectura lenta"); c.play(95)
+check("tras fallar 3 veces no insiste mas con el 5", n0 == 3 and c.s.out.count("BAJA por lectura lenta") == 3 and d.k_level() == 4, (n0, d.k_level()))
+# === PARTE 1g: el 4 tambien lento
+c = Chain(fila=245); c.flags = 5 << 4; c.play(8); check("tambien baja del 5 si se pide a mano", c.d.k_level() == 4 and c.shown > 100, (c.d.k_level(), c.shown))
+c = Chain(fila=340).play(12); check("si ni el 4 cabe (todas abandonadas), baja en 4 s y vuelve la imagen", c.d.k_level() < 4 and c.shown > 150 and c.stall == 0, (c.shown, c.d.k_level()))
+# === PARTE 1d: cabeza casi quieta, con el error de tamano del predictor (T4b)
+yq = yaw_q; rn = random.Random(9)
+def yaw_q(y): k = 1 + rn.uniform(-1, 1) * 1e-5; return [v * k for v in yq(y)]
+c = Chain(yaw=lambda s: 12 + .02 * math.sin(s * 1.3) + rn.gauss(0, .003)); c.play(12); L = sorted(c.lat[60:]); check("cabeza casi quieta: cada imagen lleva el giro correcto, sin retrasos falsos", L[-1] < 80, (L[len(L) // 2], L[-1]))
+# === PARTE 1e: red estrecha
 class Tubo(Red):                                       # una red que solo deja pasar tantos Mbit/s
     def __init__(n, mb): super().__init__(); n.mb = mb; n.t = 0
     def put(n, t, data):
         n.t = max(n.t, t)
         if n.t - t > 40000: return
         n.t += len(data) * 8 / n.mb; super().put(n.t, data)
-c = Chain(down=Tubo(24)).play(75); lv = [k for i, k in enumerate(c.lv) if i == 0 or k != c.lv[i - 1]]; t4 = sum(k == 4 for k in c.lv) / len(c.lv); check("red de 24 Mbit/s: prueba el 4 (30), no cabe, y pasa casi todo el tiempo en el 3 (22)", 3 in lv and 4 in lv and c.d.k_level() in (3, 4) and t4 < .45 and sum(k == 3 for k in c.lv) / len(c.lv) > .4, (lv, t4))
+c = Chain(down=Tubo(40)).play(75); lv = sorted(set(c.lv)); t5 = sum(k == 5 for k in c.lv) / len(c.lv); check("red de 40 Mbit/s: prueba el 5 (49), no cabe, y pasa casi todo el tiempo en el 4 (30)", 5 in lv and t5 < .45 and sum(k == 4 for k in c.lv) / len(c.lv) > .5, (lv, t5))
+c = Chain(down=Tubo(24)).play(45); check("red de 24 Mbit/s: baja del 4 al 3 (22)", c.d.k_level() in (3, 4) and 3 in c.lv, (sorted(set(c.lv)), c.d.k_level()))
 # === PARTE 2: cargas
 def paron(c, seg, k=0):
     d = c.d; n = c.now() + seg * 1e6

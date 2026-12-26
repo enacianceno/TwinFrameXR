@@ -33,6 +33,7 @@ Quien reparta compilados debe acompañarlos de los avisos y textos de estas lice
 | LLVM (clang, lld) 20.1.8 | Apache-2.0 con excepciones de LLVM |
 | [create-fself](https://github.com/OpenOrbis/create-fself) (OpenOrbis) | GPL-3.0 |
 | Android SDK y NDK | Condiciones propias de Google; el NDK trae sus avisos en `NOTICE` |
+| [Zig](https://ziglang.org) 0.17.1, solo para regenerar `etc2_gcn.h` con el clang que trae | MIT |
 | Python, NumPy, Pillow | PSF-2.0; BSD-3-Clause; MIT-CMU |
 
 ## Consultado como referencia

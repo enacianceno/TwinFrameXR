@@ -8,10 +8,11 @@
 #define CAD_KEY    0x5133535032353132ull   // evita paquetes ajenos por error; no es seguridad: solo red local
 #define CAD_MAGIC_H 0x31485150u            // "PQH1" Quest -> PS4
 #define CAD_MAGIC_F 0x31465150u            // "PQF1" PS4 -> Quest
-#define CAD_LEVELS 4                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324); 4: 1/8 y centro de 288x320 sin reducir
+#define CAD_LEVELS 5                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324); 4: 1/8 y centro de 288x320 sin reducir (33 grados); 5: igual con 384x432 (43 grados)
 #define CAD_BLKS   160u                    // bloques por paquete: 1280 bytes
-#define CAD_ROWS   256
-#define CAD_MAXBLK 16384
+#define CAD_ROWS   320
+#define CAD_MAXBLK 24576
+#define CAD_MAXPK  192
 enum { CAD_F_EXIT = 1 };
 
 typedef struct {                           // 80 bytes, 72-90 por segundo
@@ -37,7 +38,7 @@ static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const f
     g->level = level; g->w = w; g->h = h; g->nrows = g->nblk = 0;
     if (level < 1 || level > CAD_LEVELS || w < 16 || h < 16 || w > 2048 || h > 2048) return false;
     uint32_t st = level == 3 ? 4 : 8;
-    g->nz = level == 2 || level == 4 ? 2 : 1; uint32_t cd = level == 4 ? 4 : 3, cs = level == 4 ? 1 : 2;
+    g->nz = level == 2 || level >= 4 ? 2 : 1; uint32_t cd = level == 4 ? 4 : 3, cs = level >= 4 ? 1 : 2;
     g->z[0].x0 = 0; g->z[0].y0 = 0; g->z[0].step = (uint16_t)st; g->z[0].nx = (uint16_t)(w / st); g->z[0].ny = (uint16_t)(h / st);
     uint32_t cw = (w / cd) & ~15u, ch = (h / cd) & ~15u;
     g->z[1].x0 = (uint16_t)(((w - cw) / 2) & ~7u); g->z[1].y0 = (uint16_t)(((h - ch) / 2) & ~7u); g->z[1].step = (uint16_t)cs; g->z[1].nx = (uint16_t)(cw / cs); g->z[1].ny = (uint16_t)(ch / cs);

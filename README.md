@@ -9,7 +9,7 @@ Tiene dos partes:
 - **Plugin para la PS4** (`psvr_probe`, en C). Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la reduce y la comprime en el procesador y la envía por UDP (puerto 9777).
 - **App para la Quest** (`quest_cadena`, en C++ con OpenXR). Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba y devuelve a la PS4 el giro de la cabeza.
 
-Versión de este código: **v1.28**.
+Versión de este código: **v1.29**.
 
 ## Estado: experimental
 
@@ -26,6 +26,7 @@ Funciona, pero es un prototipo hecho y probado por una sola persona con un solo 
 |---|---|---|
 | v1.27 | T4a, 25-12-2026 | Misión jugada con imagen en vivo; 25,5 imágenes por segundo en la Quest |
 | v1.28 | T4b, 25-12-2026 | Misión jugada; 28,7 imágenes por segundo y centro más nítido |
+| v1.29 | T4c, 25-12-2026 | Misión jugada; 28,2 imágenes por segundo y zona nítida más ancha |
 
 Los detalles están en [docs/VERSIONES.md](docs/VERSIONES.md). Ningún otro modelo de consola, firmware, visor o juego está probado.
 
@@ -87,8 +88,9 @@ Para desactivarlo, vacía `plugins.ini` y pon `spoof=0`.
 |---|---|
 | `psvr_probe/source` | Plugin. `cadcomun.h` y `receptor.h` los comparte con la app |
 | `psvr_probe/test` | Pruebas del plugin con un juego simulado |
+| `psvr_probe/gpu` | Compresor ETC2 para la GPU de la PS4. **Sin probar en la consola**: la versión de partida no lo usa |
 | `quest_cadena` | App de la Quest y `ps4_imitada.py`, que imita a la PS4 desde el PC |
-| `scripts` | Análisis de las medidas |
+| `scripts` | Análisis de las medidas y generador del código de la GPU |
 | `pruebas` | Escena inventada y lanzador de las pruebas |
 
 ## Licencia

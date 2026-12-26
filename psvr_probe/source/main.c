@@ -1,5 +1,5 @@
 // TwinFrameXR. Copyright (C) 2026 OneLunchMan. SPDX-License-Identifier: GPL-3.0-only
-// psvr_probe v1.25: primera carga propia en la GPU, en una cola propia y sobre memoria propia (T2n, gpujob.h).
+// psvr_probe v1.29. Con PARTIDA: partida por WiFi (cadena.h). Sin ella: T2n, cola de computo propia y compresor ETC2 sobre memoria propia (gpujob.h).
 // 24 tramos de 2 s con y sin carga; ninguna imagen del juego copiada, ninguna etiqueta retenida.
 //
 // Diferencias con la v1.19 (vrmode.h):
@@ -25,14 +25,14 @@
 
 #define PLUGIN_NAME "psvr_probe"
 #ifdef PARTIDA
-#define PLUGIN_VER  "1.28"
-#define VER_TAG     "v128"
+#define PLUGIN_VER  "1.29"
+#define VER_TAG     "v129"
 #elif defined CADENA
 #define PLUGIN_VER  "1.26"
 #define VER_TAG     "v126"
 #else
-#define PLUGIN_VER  "1.25"
-#define VER_TAG     "v125"
+#define PLUGIN_VER  "1.29"
+#define VER_TAG     "v129g"     // T2n: su intento y su archivo no se mezclan con los de la partida
 #endif
 #define DATA_DIR    "/data/psvrquest"
 #define OUT_PATH    DATA_DIR "/hmd.txt"
@@ -71,11 +71,11 @@ attr_public const char *g_pluginDesc = "Anota llamadas a libSceHmd; con spoof=1 
 attr_public const char *g_pluginAuth = "psvrquest";
 attr_public uint32_t g_pluginVersion = 
 #ifdef PARTIDA
-    0x00001280; // 1.28
+    0x00001290; // 1.29
 #elif defined CADENA
     0x00001260; // 1.26
 #else
-    0x00001250; // 1.25
+    0x00001290; // 1.29
 #endif
 
 _Static_assert(sizeof(OrbisKernelModuleInfo) == MW_INFO_PUB, "OrbisKernelModuleInfo");

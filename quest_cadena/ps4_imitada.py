@@ -65,5 +65,5 @@ if __name__ == "__main__":
             b = s.recv(2048)
             if rx.r_packet(b, len(b), us): vis += 1; w = rx.r_when(rx.r_n(6)); lat.append((us - w) / 1000); q = [rx.r_q(i) for i in range(4)]
         except (BlockingIOError, ConnectionResetError): time.sleep(.0003)
-    h.kill(); h.wait(); lat.sort(); im = [np.frombuffer(C.string_at(rx.r_px(o, 0), 384 * 512 * 4), np.uint8).reshape(384, 512, 4)[:324, :288, :3] for o in (0, 1)]
+    h.kill(); h.wait(); lat.sort(); im = [np.frombuffer(C.string_at(rx.r_px(o, 0), 448 * 512 * 4), np.uint8).reshape(448, 512, 4)[:324, :288, :3] for o in (0, 1)]
     Image.fromarray(np.hstack(im)).save(os.path.join(T, "prueba.png")); print("imagenes", vis, "perdidos", rx.r_n(1), "retraso ms mediana %.0f peor %.0f" % (lat[len(lat) // 2], lat[-1]), "giro final %.1f" % math.degrees(2 * math.atan2(q[1], q[3]))); print("CORRECTO" if vis > 220 and rx.r_n(1) == 0 else "FALLO")

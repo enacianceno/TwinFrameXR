@@ -72,16 +72,27 @@ static const char *FS = "#version 320 es\nprecision highp float;uniform sampler2
     "void main(){if(m.w>.5){vec2 g=abs(fract(v*12.)-.5);float a=step(.47,max(g.x,g.y));o=vec4(lin(m.rgb)*(.15+.6*a),1);}else o=vec4(lin(texture(s,min(v*k.xy,k.zw)).rgb)*m.r,1);}";
 // La propia app coloca la imagen: para cada punto de la vista actual busca que punto de la imagen recibida le toca (solo giro).
 // La capa se entrega con la postura normal del refresco, como cualquier juego. "g": rejilla de prueba dibujada aqui, sin imagen.
-static const char *FW = "#version 320 es\nprecision highp float;uniform sampler2D s,s2;uniform vec4 f;uniform mat3 R;uniform vec4 uvk;uniform vec4 k,k2,z2;uniform vec4 g;uniform vec4 mk;uniform vec2 wh;in vec2 v;out vec4 o;"
+static const char *FW = "#version 320 es\nprecision highp float;uniform sampler2D s,s2;uniform vec4 f;uniform mat3 R;uniform vec4 uvk;uniform vec4 k,k2,z2;uniform vec4 g;uniform vec4 mk;uniform vec2 wh;uniform float sh;in vec2 v;out vec4 o;"
     "vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}"
+    // Realce (A o X lo quita y lo pone). big: ampliacion suave de la vista completa (mitad Catmull-Rom, mitad B-spline, 9 lecturas; elegida por medida: misma fidelidad que la bilineal, sin sus rombos). fin: enfoque del centro segun
+    // los 4 vecinos y sin salirse de sus valores, para no crear halos ni puntos que no existen. No inventa detalle: ni redes ni memoria de imagenes anteriores.
+    "vec3 big(vec2 u){vec2 z=vec2(textureSize(s,0)),q=u*z,b=floor(q-.5)+.5,f=q-b,n=1.-f,w0=.5*f*(-.5+f*(1.-.5*f))+n*n*n/12.,w1=.5+.5*f*f*(-2.5+1.5*f)+(4.-6.*f*f+3.*f*f*f)/12.,w2=.5*f*(.5+f*(2.-1.5*f))+(1.+3.*f+3.*f*f-3.*f*f*f)/12.,w3=.5*f*f*(-.5+.5*f)+f*f*f/12.,w=w1+w2;"
+    "vec2 A=(b-1.)/z,B=(b+w2/w)/z,C=(b+2.)/z;A=min(A,k.zw);B=min(B,k.zw);C=min(C,k.zw);"
+    "vec3 c=(texture(s,vec2(A.x,A.y)).rgb*w0.x+texture(s,vec2(B.x,A.y)).rgb*w.x+texture(s,vec2(C.x,A.y)).rgb*w3.x)*w0.y"
+    "+(texture(s,vec2(A.x,B.y)).rgb*w0.x+texture(s,vec2(B.x,B.y)).rgb*w.x+texture(s,vec2(C.x,B.y)).rgb*w3.x)*w.y"
+    "+(texture(s,vec2(A.x,C.y)).rgb*w0.x+texture(s,vec2(B.x,C.y)).rgb*w.x+texture(s,vec2(C.x,C.y)).rgb*w3.x)*w3.y;return clamp(c,0.,1.);}"
+    "vec3 fin(vec2 u){vec2 e=1./vec2(textureSize(s2,0));vec3 c=texture(s2,min(u,k2.zw)).rgb,l=texture(s2,min(u-vec2(e.x,0),k2.zw)).rgb,r=texture(s2,min(u+vec2(e.x,0),k2.zw)).rgb,"
+    "a=texture(s2,min(u-vec2(0,e.y),k2.zw)).rgb,b=texture(s2,min(u+vec2(0,e.y),k2.zw)).rgb,m=min(c,min(min(l,r),min(a,b))),M=max(c,max(max(l,r),max(a,b)));"
+    "return clamp(c+(4.*c-l-r-a-b)*.12,m,M);}"
     // Fuera del circulo que dibuja el juego no hay imagen: se prolonga el borde, suavizado y cada vez mas oscuro, en vez de negro de golpe.
     "vec3 rim(vec2 r,float R){vec3 c=vec3(0);float a=atan(r.y,r.x);for(int i=-3;i<=3;i++){float b=a+float(i)*.035;c+=texture(s,min((uvk.zw+vec2(cos(b),sin(b))*R/wh)*k.xy,k.zw)).rgb;}return c/7.*mix(1.,.25,smoothstep(0.,.35,(length(r)-R)/wh.y));}"
     "void main(){vec3 d=R*vec3(mix(f.x,f.y,v.x),mix(f.z,f.w,v.y),-1.);vec3 c=vec3(0);"
     "if(g.x>.5){float a=degrees(atan(d.x,-d.z)),b=degrees(atan(d.y,length(d.xz)));vec2 q=abs(fract(vec2(a,b)/10.+.5)-.5)*10.;vec2 id=floor(vec2(a,b)/10.);c=vec3(fract(id.x*.37+id.y*.21),fract(id.x*.61+.3),fract(id.y*.43+.5))*.5;if(min(q.x*cos(radians(b)),q.y)<.4)c=vec3(1);}"
     "else if(d.z<-.05){vec2 p=vec2(d.x,-d.y)/-d.z*uvk.xy+uvk.zw;vec2 e=(p-uvk.zw)*wh;float Q=min(wh.y*.5,wh.x*min(uvk.z,1.-uvk.z))-14.;if(length(e)>wh.y*.5-14.||p.x<0.||p.x>1.)c=rim(e,Q);else if(p.x>=0.&&p.x<=1.&&p.y>=0.&&p.y<=1.){vec2 w=(p-z2.xy)/z2.zw;"
-    "if(z2.z>0.&&w.x>=0.&&w.x<=1.&&w.y>=0.&&w.y<=1.)c=texture(s2,min(w*k2.xy,k2.zw)).rgb;else c=texture(s,min(p*k.xy,k.zw)).rgb;}}"
+    "if(sh>.5){vec2 j=min(w,1.-w)*z2.zw*wh;float a=z2.z>0.?smoothstep(2.,26.,min(j.x,j.y)):0.;c=a<1.?big(p*k.xy):vec3(0);if(a>0.)c=mix(c,fin(w*k2.xy),a);}"
+    "else if(z2.z>0.&&w.x>=0.&&w.x<=1.&&w.y>=0.&&w.y<=1.)c=texture(s2,min(w*k2.xy,k2.zw)).rgb;else c=texture(s,min(p*k.xy,k.zw)).rgb;}}"
     "vec2 e=abs(v-vec2(.5,.62));if(mk.a>.5&&max(e.x,e.y)<.02)c=mk.rgb;o=vec4(lin(c),1);}";
-static GLuint g_warp; static GLint w_f, w_R, w_uv, w_k, w_k2, w_z2, w_g, w_mk, w_wh;
+static GLuint g_warp; static GLint w_f, w_R, w_uv, w_k, w_k2, w_z2, w_g, w_mk, w_wh, w_sh; static bool g_sharp = true;
 static GLuint g_prog, g_fbo, g_tex[2][2]; static GLint u_r, u_k, u_m;
 static void gl_init()
 {
@@ -90,7 +101,7 @@ static void gl_init()
     u_r = glGetUniformLocation(g_prog, "r"); u_k = glGetUniformLocation(g_prog, "k"); u_m = glGetUniformLocation(g_prog, "m");
     g_warp = glCreateProgram(); glAttachShader(g_warp, sh(GL_VERTEX_SHADER, VS)); glAttachShader(g_warp, sh(GL_FRAGMENT_SHADER, FW)); glLinkProgram(g_warp); glUseProgram(g_warp);
     glUniform1i(glGetUniformLocation(g_warp, "s"), 0); glUniform1i(glGetUniformLocation(g_warp, "s2"), 1); glUniform4f(glGetUniformLocation(g_warp, "r"), 0, 0, 1, 1);
-    w_f = glGetUniformLocation(g_warp, "f"); w_R = glGetUniformLocation(g_warp, "R"); w_uv = glGetUniformLocation(g_warp, "uvk"); w_k = glGetUniformLocation(g_warp, "k"); w_k2 = glGetUniformLocation(g_warp, "k2"); w_z2 = glGetUniformLocation(g_warp, "z2"); w_g = glGetUniformLocation(g_warp, "g"); w_wh = glGetUniformLocation(g_warp, "wh"); w_mk = glGetUniformLocation(g_warp, "mk");
+    w_f = glGetUniformLocation(g_warp, "f"); w_R = glGetUniformLocation(g_warp, "R"); w_uv = glGetUniformLocation(g_warp, "uvk"); w_k = glGetUniformLocation(g_warp, "k"); w_k2 = glGetUniformLocation(g_warp, "k2"); w_z2 = glGetUniformLocation(g_warp, "z2"); w_g = glGetUniformLocation(g_warp, "g"); w_wh = glGetUniformLocation(g_warp, "wh"); w_mk = glGetUniformLocation(g_warp, "mk"); w_sh = glGetUniformLocation(g_warp, "sh");
     glGenFramebuffers(1, &g_fbo); glGenTextures(4, &g_tex[0][0]); GLuint va; glGenVertexArrays(1, &va); glBindVertexArray(va);
     for (int i = 0; i < 4; i++) { glBindTexture(GL_TEXTURE_2D, g_tex[i / 2][i % 2]); glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, RX_W, RX_H); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); }
 }
@@ -107,7 +118,7 @@ static void draw_warp(const rx_img *f, int e, const float *tan4, const float *qi
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
     float x = q[0], y = q[1], z = q[2], w = q[3], M[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y) };
-    glUseProgram(g_warp); glUniform4fv(w_f, 1, tan4); glUniformMatrix3fv(w_R, 1, GL_FALSE, M); glUniform4f(w_uv, uv[0], uv[1], uv[2], uv[3]); glUniform2f(w_wh, f->w ? (float)f->w : 1152.f, f->h ? (float)f->h : 1296.f); glUniform4f(w_g, grid, 0, 0, 0); glUniform4fv(w_mk, 1, mk);
+    glUseProgram(g_warp); glUniform4fv(w_f, 1, tan4); glUniformMatrix3fv(w_R, 1, GL_FALSE, M); glUniform4f(w_uv, uv[0], uv[1], uv[2], uv[3]); glUniform2f(w_wh, f->w ? (float)f->w : 1152.f, f->h ? (float)f->h : 1296.f); glUniform4f(w_g, grid, 0, 0, 0); glUniform4fv(w_mk, 1, mk); glUniform1f(w_sh, g_sharp ? 1.f : 0.f);
     if (!grid) {
         const cad_zone *c = &f->g.z[0], *c2 = &f->g.z[1]; glUniform4f(w_k, (float)c->nx / RX_W, (float)c->ny / RX_H, (c->nx - .5f) / RX_W, (c->ny - .5f) / RX_H);
         if (f->g.nz > 1) { glUniform4f(w_k2, (float)c2->nx / RX_W, (float)c2->ny / RX_H, (c2->nx - .5f) / RX_W, (c2->ny - .5f) / RX_H); glUniform4f(w_z2, (float)c2->x0 / f->w, (float)c2->y0 / f->h, (float)c2->nx * c2->step / f->w, (float)c2->ny * c2->step / f->h); } else glUniform4f(w_z2, 0, 0, 0, 0);
@@ -131,16 +142,18 @@ static void q_ahead(const float h[5][4], float dt, float ms, float *o)
 static XrVector3f turn(const float *q, float x)     // x metros a la derecha, girado por q
 { return { x * (1 - 2 * (q[1] * q[1] + q[2] * q[2])), x * 2 * (q[0] * q[1] + q[2] * q[3]), x * 2 * (q[0] * q[2] - q[1] * q[3]) }; }
 
-struct Xr { XrInstance in{}; XrSystemId sys{}; XrSession s{}; XrSpace local{}, view{}; XrSwapchain sc[2]{}; std::vector<XrSwapchainImageOpenGLESKHR> im[2]; int w = 1152, h = 1296; bool on = false, focus = false; XrActionSet as{}; XrAction exit{}, lvl{}; bool ready = false, over = false; };
+#include "pantallas.h"
+struct Xr { XrInstance in{}; XrSystemId sys{}; XrSession s{}; XrSpace local{}, view{}; XrSwapchain sc[2]{}; std::vector<XrSwapchainImageOpenGLESKHR> im[2]; int w = 1152, h = 1296, W = 1152, H = 1296; bool on = false, focus = false; XrActionSet as{}; XrAction exit{}, lvl{}; bool ready = false, over = false; };
 static bool xr_init(android_app *app, Xr &x, EGLDisplay &dp, EGLContext &cx, EGLConfig &cf)
 {
     PFN_xrInitializeLoaderKHR il = nullptr; xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&il);
     XrLoaderInitInfoAndroidKHR li{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR, nullptr, app->activity->vm, app->activity->clazz}; if (il) il((XrLoaderInitInfoBaseHeaderKHR *)&li);
     uint32_t n = 0; xrEnumerateInstanceExtensionProperties(nullptr, 0, &n, nullptr); std::vector<XrExtensionProperties> ex(n, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, n, &n, ex.data());
+    bool conv = false; for (auto &q : ex) conv |= !strcmp(q.extensionName, "XR_KHR_convert_timespec_time");
     bool rate = false; for (auto &q : ex) rate |= !strcmp(q.extensionName, "XR_FB_display_refresh_rate");
-    const char *en[] = { XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, "XR_FB_display_refresh_rate" };
+    const char *en[] = { XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, nullptr, nullptr }; uint32_t ne = 2; if (rate) en[ne++] = "XR_FB_display_refresh_rate"; if (conv) en[ne++] = "XR_KHR_convert_timespec_time";
     XrInstanceCreateInfoAndroidKHR ia{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, nullptr, app->activity->vm, app->activity->clazz}; XrInstanceCreateInfo ic{XR_TYPE_INSTANCE_CREATE_INFO, &ia};
-    snprintf(ic.applicationInfo.applicationName, sizeof ic.applicationInfo.applicationName, "PS4QuestVR"); ic.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0); ic.enabledExtensionCount = rate ? 3 : 2; ic.enabledExtensionNames = en;
+    snprintf(ic.applicationInfo.applicationName, sizeof ic.applicationInfo.applicationName, "TwinFrameXR"); ic.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0); ic.enabledExtensionCount = ne; ic.enabledExtensionNames = en;
     XrResult r = xrCreateInstance(&ic, &x.in); if (XR_FAILED(r)) { LOG("xrCreateInstance %d", (int)r); return false; }
     XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO, nullptr, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY}; if (XR_FAILED(r = xrGetSystem(x.in, &sg, &x.sys))) { LOG("xrGetSystem %d", (int)r); return false; }
     dp = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(dp, nullptr, nullptr); EGLint c = 0; const EGLint ca[] = { EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE };
@@ -150,9 +163,19 @@ static bool xr_init(android_app *app, Xr &x, EGLDisplay &dp, EGLContext &cx, EGL
     XrGraphicsBindingOpenGLESAndroidKHR gb{XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR, nullptr, dp, cf, cx}; XrSessionCreateInfo sc{XR_TYPE_SESSION_CREATE_INFO, &gb, 0, x.sys}; if (XR_FAILED(r = xrCreateSession(x.in, &sc, &x.s))) { LOG("xrCreateSession %d", (int)r); return false; }
     XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_LOCAL, {{0, 0, 0, 1}, {0, 0, 0}}}; XC(xrCreateReferenceSpace(x.s, &rs, &x.local)); rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; XC(xrCreateReferenceSpace(x.s, &rs, &x.view));
     uint32_t nf = 0; xrEnumerateSwapchainFormats(x.s, 0, &nf, nullptr); std::vector<int64_t> fm(nf); xrEnumerateSwapchainFormats(x.s, nf, &nf, fm.data()); bool srgb = false; for (auto f : fm) srgb |= f == GL_SRGB8_ALPHA8; if (!srgb) { LOG("sin formato sRGB"); return false; }
+    // Lienzo: con realce, el tamano que recomienda la Quest (menos perdida al volver a ampliar); sin realce, 1152x1296 como hasta la v1.28.
+    uint32_t vn = 0; XrViewConfigurationView vc[2] = { {XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW} };
+    if (XR_SUCCEEDED(xrEnumerateViewConfigurationViews(x.in, x.sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &vn, vc)) && vn == 2) {
+        x.W = (int)vc[0].recommendedImageRectWidth; x.H = (int)vc[0].recommendedImageRectHeight; LOG("tamano recomendado %dx%d", x.W, x.H);
+        if (x.W < x.w) x.W = x.w; if (x.H < x.h) x.H = x.h; if (x.W > 2048) x.W = 2048; if (x.H > 2208) x.H = 2208;
+    }
     for (int e = 0; e < 2; e++) {
-        XrSwapchainCreateInfo si{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0, XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT, GL_SRGB8_ALPHA8, 1, (uint32_t)x.w, (uint32_t)x.h, 1, 1, 1}; if (XR_FAILED(r = xrCreateSwapchain(x.s, &si, &x.sc[e]))) { LOG("xrCreateSwapchain %d", (int)r); return false; }
+        XrSwapchainCreateInfo si{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0, XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT, GL_SRGB8_ALPHA8, 1, (uint32_t)x.W, (uint32_t)x.H, 1, 1, 1}; if (XR_FAILED(r = xrCreateSwapchain(x.s, &si, &x.sc[e]))) { LOG("xrCreateSwapchain %d", (int)r); return false; }
         uint32_t k = 0; xrEnumerateSwapchainImages(x.sc[e], 0, &k, nullptr); x.im[e].assign(k, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR}); XC(xrEnumerateSwapchainImages(x.sc[e], k, &k, (XrSwapchainImageBaseHeader *)x.im[e].data()));
+    }
+    if (conv) {                                     // la medida del retraso supone que las dos horas son la misma: se comprueba y se apunta
+        PFN_xrVoidFunction fn = nullptr; xrGetInstanceProcAddr(x.in, "xrConvertTimespecTimeToTimeKHR", &fn); timespec ts{}; clock_gettime(CLOCK_MONOTONIC, &ts); XrTime xt = 0;
+        if (fn && XR_SUCCEEDED(((XrResult(XRAPI_PTR *)(XrInstance, const timespec *, XrTime *))fn)(x.in, &ts, &xt))) LOG("reloj: diferencia %lld ns", (long long)(xt - (XrTime)ts.tv_sec * 1000000000ll - ts.tv_nsec));
     }
     if (rate) {                                     // 90 Hz: cada imagen de 30 dura 3 refrescos exactos
         PFN_xrRequestDisplayRefreshRateFB rf = nullptr; xrGetInstanceProcAddr(x.in, "xrRequestDisplayRefreshRateFB", (PFN_xrVoidFunction *)&rf); if (rf) LOG("90 Hz -> %d", (int)rf(x.s, 90.f));
@@ -188,20 +211,23 @@ void android_main(android_app *app)
     if (!net_open(app->activity->internalDataPath)) LOG("ERROR de red");
     if (!xr_init(app, x, dp, cx, cf)) { LOG("ERROR al iniciar"); ANativeActivity_finish(app->activity); return; }
     gl_init();
+    Panel pan; if (!pn_open(pan, x.s, app->activity->assetManager)) LOG("panel: no disponible"); bool shows = false;      // la red ya esta en marcha: la presentacion no retrasa la conexion
     char p[512]; snprintf(p, sizeof p, "%s/medida_%ld.csv", dir ? dir : "/sdcard", (long)time(nullptr)); FILE *csv = fopen(p, "w"); LOG("medida: %s", csv ? p : "NO");
-    if (csv) fprintf(csv, "ms,fotograma,cabeza,retraso_ms,nivel,lectura_us,envio_us,juego_us,paquetes,esperados,perdidos_total,recibidos_total,giro_corregido_grados\n");
+    if (csv) fprintf(csv, "ms,fotograma,cabeza,retraso_ms,nivel,lectura_us,envio_us,juego_us,paquetes,esperados,perdidos_total,recibidos_total,giro_corregido_grados,rellenos,repetidos_total,tarde_total,sin_ensenar_total,realce,refrescos_perdidos\n");
     uint32_t seq = 0, lat = 0, shown = 0, secs = 0, late = 0; uint64_t t0 = now_us(), hold = 0, rep = t0, exit_until = 0; bool have = false; double latsum = 0; uint32_t latn = 0; uint32_t last_fr = 0; double ema = 0;
     while (!app->destroyRequested && !x.over) {
         int ev; android_poll_source *src; while (ALooper_pollOnce(x.on ? 0 : 50, nullptr, &ev, (void **)&src) >= 0) { if (src) src->process(app, src); if (app->destroyRequested) break; }
         xr_events(x); if (!x.on) continue;
         XrFrameState fs{XR_TYPE_FRAME_STATE}; if (XR_FAILED(xrWaitFrame(x.s, nullptr, &fs))) continue; xrBeginFrame(x.s, nullptr);
         uint64_t t = now_us(); XrTime show = fs.predictedDisplayTime;     // mismo reloj que CLOCK_MONOTONIC, en nanosegundos
-        // salir: A o X durante 2 s
+        // salir: A o X durante 2 s; toque corto: poner o quitar el realce
         XrActiveActionSet aa{x.as, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &aa}; xrSyncActions(x.s, &si); XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, x.exit}; XrActionStateBoolean ab{XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
-        if (ab.isActive && ab.currentState) { if (!hold) hold = t; if (t - hold > 2000000) exit_until = t + 1000000; } else hold = 0;
-        // nitidez: cada pulsacion de B o Y pasa automatico -> 4 -> 3 -> 2 -> 1 -> automatico
+        if (ab.isActive && ab.currentState) { if (!hold) hold = t; if (t - hold > 2000000) exit_until = t + 1000000; }
+        else { if (hold && t - hold < 600000) { if (!shows) { if (pan.page == 0) pan.until = 1; else pan.page = 1; } else { g_sharp = !g_sharp; LOG("realce %s", g_sharp ? "SI" : "NO"); } } hold = 0; }      // toque corto de A o X: realce
+        // nitidez: cada pulsacion de B o Y pasa automatico -> 5 -> 4 -> 3 -> 2 -> 1 -> automatico
         static uint32_t want = 0; static bool was = false; gi.action = x.lvl; ab = {XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(x.s, &gi, &ab);
-        bool press = ab.isActive && ab.currentState; if (press && !was) { want = want ? want - 1 : 4; LOG("nivel pedido %u", want); } was = press;
+        bool press = ab.isActive && ab.currentState; if (press && !was && !shows) { if (pan.page == 0) pan.until = 1; else pan.page = pan.page < (int)pan.about.size() + 1 ? pan.page + 1 : 1; }
+        else if (press && !was) { want = want ? want - 1 : CAD_LEVELS; LOG("nivel pedido %u", want); } was = press;
         // cabeza: donde estara al mostrarse este refresco
         XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION}; xrLocateSpace(x.view, x.local, show, &loc); bool ok = loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
         float hq[4] = { loc.pose.orientation.x, loc.pose.orientation.y, loc.pose.orientation.z, loc.pose.orientation.w };
@@ -216,35 +242,41 @@ void android_main(android_app *app)
         float pq[4] = { hq[0], hq[1], hq[2], hq[3] }; double lead = ema - (show / 1000 - (double)t) / 1000; if (lead > 130) lead = 130;
         static float hist[5][4]; static XrTime hshow; static int nh = 0;      // posturas de los ultimos 5 refrescos
         double gap = hshow ? (double)(show - hshow) * 1e-6 : 0; if (!ok || gap < 5 || gap > 20) nh = 0;
-        if (ok) { memmove(hist[1], hist[0], sizeof hist[0] * 4); memcpy(hist[0], hq, sizeof hq); nh++; } hshow = show;
-        if (ok && lead > 1 && nh >= 5) q_ahead(hist, (float)gap, (float)lead, pq);
+        if (ok) { memmove(hist[1], hist[0], sizeof hist[0] * 4); memcpy(hist[0], hq, sizeof hq); nh++; }
+        static uint32_t miss = 0; if (hshow && fs.predictedDisplayPeriod > 0) { int64_t k = (show - hshow + fs.predictedDisplayPeriod / 2) / fs.predictedDisplayPeriod - 1; if (k > 0 && k < 90) miss += (uint32_t)k; }   // refrescos que no llegamos a dibujar
+        hshow = show;
+        if (ok && lead > 1 && nh >= 5) q_ahead(hist, (float)gap, (float)lead, pq); { float k = 1 / sqrtf(pq[0] * pq[0] + pq[1] * pq[1] + pq[2] * pq[2] + pq[3] * pq[3]); for (float &v : pq) v *= k; }
         if (ok && x.focus && g_sock >= 0) {
             cad_head_pkt h; pthread_mutex_lock(&g_mx); rx_head(&g_rx, &h, ++seq, t, pq, (t < exit_until ? CAD_F_EXIT : 0) | want << 4, lat); pthread_mutex_unlock(&g_mx);
             sendto(g_sock, &h, sizeof h, 0, (sockaddr *)&g_ps4, sizeof g_ps4);
         }
-        bool fresh = false; uint64_t when = 0; uint32_t lost = 0, got = 0;
-        pthread_mutex_lock(&g_mx); if (g_fresh) { rx_img *q = g_draw; g_draw = g_new; g_new = q; g_fresh = false; fresh = true; when = rx_when(&g_rx, g_draw->headseq); } lost = g_rx.lost; got = g_rx.got; pthread_mutex_unlock(&g_mx);
+        bool fresh = false; uint64_t when = 0; uint32_t lost = 0, got = 0, dup = 0, lat2 = 0, held = 0;
+        pthread_mutex_lock(&g_mx); if (g_fresh) { rx_img *q = g_draw; g_draw = g_new; g_new = q; g_fresh = false; fresh = true; when = rx_when(&g_rx, g_draw->headseq); } lost = g_rx.lost; got = g_rx.got; dup = g_rx.dup; lat2 = g_rx.late; held = g_rx.held; pthread_mutex_unlock(&g_mx);
         if (fresh) {
             have = true; shown++;
             for (int e = 0; e < 2; e++) for (uint32_t z = 0; z < g_draw->g.nz; z++) { glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glPixelStorei(GL_UNPACK_ROW_LENGTH, RX_W); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw->g.z[z].nx, g_draw->g.z[z].ny, GL_RGBA, GL_UNSIGNED_BYTE, g_draw->px[e][z]); }
             glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
             double ms = when ? (show / 1000 - (double)when) / 1000 : 0; if (when) { ema = ema > 0 ? ema * .9 + (ms < 300 ? ms : 300) * .1 : ms; lat = (uint32_t)(ms * 1000); latsum += ms; latn++; }
             float d = 0; for (int i = 0; i < 4; i++) d += hq[i] * g_draw->q[i]; d = fabsf(d) > 1 ? 1 : fabsf(d);
-            if (csv) fprintf(csv, "%.1f,%u,%u,%.1f,%u,%u,%u,%u,%u,%u,%u,%u,%.2f\n", (t - t0) / 1000., g_draw->frame, g_draw->headseq, ms, g_draw->level, g_draw->read_us, g_draw->age_us, g_draw->game_us, g_draw->got, g_draw->want, lost, got, 2 * acosf(d) * 57.29578f);
+            if (csv) fprintf(csv, "%.1f,%u,%u,%.1f,%u,%u,%u,%u,%u,%u,%u,%u,%.2f,%u,%u,%u,%u,%d,%u\n", (t - t0) / 1000., g_draw->frame, g_draw->headseq, ms, g_draw->level, g_draw->read_us, g_draw->age_us, g_draw->game_us, g_draw->got, g_draw->want, lost, got, 2 * acosf(d) * 57.29578f, g_draw->fixed, dup, lat2, held, g_sharp, miss);
             if (last_fr && g_draw->frame - last_fr > 2) late++; last_fr = g_draw->frame;
         }
-        bool live = have && t - g_draw->at < 1500000; const rx_img *f = g_draw;
+        bool live = have && t - g_draw->at < 5000000;      // en un corte se conserva la ultima imagen, girandola: en plena mision no aparece ningun panel
+        if (!pan.until && ok && x.focus) pan.until = t + (uint64_t)(atof(pan.k["segundos"].c_str()) * 1e6);
+        if (live) { pan.page = 1; pan.placed = false; } else if (pan.page == 0 && pan.until && t > pan.until) pan.page = 1;     // si ya hay imagen, la presentacion se corta
+        shows = live; XrCompositionLayerQuad quad; bool panel = !live && ok && pn_layer(pan, env, g_sock < 0 ? 2 : t - g_last_rx < 1500000 ? 1 : 0, hq, loc.pose.position, x.local, quad); const rx_img *f = g_draw;
         XrCompositionLayerProjectionView pv[2]; XrCompositionLayerProjection pl{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; const XrCompositionLayerBaseHeader *ly = (XrCompositionLayerBaseHeader *)&pl;
         const float *q = live ? f->q : hq; float n = 1.f / sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        const int vw_ = g_sharp ? x.W : x.w, vh_ = g_sharp ? x.H : x.h;
         for (int e = 0; e < 2; e++) {
             uint32_t i = 0; XC(xrAcquireSwapchainImage(x.sc[e], nullptr, &i)); XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, 100000000}; XC(xrWaitSwapchainImage(x.sc[e], &wi));
-            glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, x.im[e][i].image, 0); glViewport(0, 0, x.w, x.h); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glUseProgram(g_prog);
+            glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, x.im[e][i].image, 0); glViewport(0, 0, vw_, vh_); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glUseProgram(g_prog);
             bool mine = live && vok && mode >= 3; float uv[4] = { .41862f, .39592f, e ? .49454f : .50546f, .5f }; if (live) memcpy(uv, f->uv + e * 4, sizeof uv);
             const float ft[4] = { (0 - uv[2]) / uv[0], (1 - uv[2]) / uv[0], -(1 - uv[3]) / uv[1], uv[3] / uv[1] }, one[4] = { 0, 0, 0, 1 }, *vq = &vw[e].pose.orientation.x, vt[4] = { tanf(vw[e].fov.angleLeft), tanf(vw[e].fov.angleRight), tanf(vw[e].fov.angleDown), tanf(vw[e].fov.angleUp) };
             if (mine) draw_warp(f, e, vt, mode == 4 ? one : q, vq, uv, mode == 4, mc[mode]);
             else if (live && mode == 2) draw_warp(f, e, ft, one, q, uv, true, mc[mode]);
             else if (live) for (uint32_t z = 0; z < f->g.nz; z++) draw_zone(f, e, (int)z);
-            else { glUniform4f(u_r, .3f, .3f, .7f, .7f); bool up = t - g_last_rx < 1500000; if (g_sock < 0) glUniform4f(u_m, 1.f, .2f, .2f, 1); else glUniform4f(u_m, up ? .2f : .6f, up ? .7f : .6f, up ? 1.f : .6f, 1); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }   // rojo: sin direccion; gris: esperando a la PS4; azul: hay senal sin imagen
+            else if (!panel) { glUniform4f(u_r, .3f, .3f, .7f, .7f); bool up = t - g_last_rx < 1500000; if (g_sock < 0) glUniform4f(u_m, 1.f, .2f, .2f, 1); else glUniform4f(u_m, up ? .2f : .6f, up ? .7f : .6f, up ? 1.f : .6f, 1); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }   // rojo: sin direccion; gris: esperando a la PS4; azul: hay senal sin imagen
 #ifdef DIAG
             if (live && mode < 2) { glEnable(GL_SCISSOR_TEST); glScissor((int)(x.w * .48f), (int)(x.h * .60f), (int)(x.w * .04f), (int)(x.h * .04f)); glClearColor(mc[mode][0], mc[mode][1], mc[mode][2], 1); glClear(GL_COLOR_BUFFER_BIT); glDisable(GL_SCISSOR_TEST); }
 #endif
@@ -253,13 +285,13 @@ void android_main(android_app *app)
             XrVector3f o = turn(q, e ? .0315f : -.0315f); pv[e].pose.position = { loc.pose.position.x + o.x, loc.pose.position.y + o.y, loc.pose.position.z + o.z };
             pv[e].fov = { atanf((0 - uv[2]) / uv[0]), atanf((1 - uv[2]) / uv[0]), atanf(uv[3] / uv[1]), atanf(-(1 - uv[3]) / uv[1]) };
             if (mine) { pv[e].pose = vw[e].pose; pv[e].fov = vw[e].fov; }
-            pv[e].subImage = { x.sc[e], { {0, 0}, {x.w, x.h} }, 0 };
+            pv[e].subImage = { x.sc[e], { {0, 0}, {vw_, vh_} }, 0 };
         }
 #ifdef DIAG
         static FILE *dg = nullptr; if (!dg) { snprintf(p, sizeof p, "%s/diag.csv", dir ? dir : ""); dg = fopen(p, "w"); } if (dg) fprintf(dg, "%.2f,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", (t - t0) / 1000., mode, f->frame, hq[0], hq[1], hq[2], hq[3], q[0], q[1], q[2], q[3]);
 #endif
-        pl.space = x.local; pl.viewCount = 2; pl.views = pv; XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO, nullptr, show, XR_ENVIRONMENT_BLEND_MODE_OPAQUE, ok && fs.shouldRender ? 1u : 0u, &ly}; XC(xrEndFrame(x.s, &fe));
-        if (t - rep > 2000000) { LOG("img/s %.1f retraso %.0f ms nivel %u perdidos %u de %u saltos %u juego %u us lectura %u us", shown * 1e6 / (t - rep), latn ? latsum / latn : 0, live ? f->level : 0, lost, lost + got, late, f->game_us, f->read_us); shown = 0; latsum = 0; latn = 0; rep = t; if (csv && ++secs % 2 == 0) fflush(csv); }
+        pl.space = x.local; pl.viewCount = 2; pl.views = pv; const XrCompositionLayerBaseHeader *lys[2] = { ly, (const XrCompositionLayerBaseHeader *)&quad }; XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO, nullptr, show, XR_ENVIRONMENT_BLEND_MODE_OPAQUE, ok && fs.shouldRender ? panel ? 2u : 1u : 0u, lys}; XC(xrEndFrame(x.s, &fe));
+        if (t - rep > 2000000) { LOG("img/s %.1f retraso %.0f ms nivel %u perdidos %u de %u saltos %u refrescos perdidos %u realce %d juego %u us lectura %u us", shown * 1e6 / (t - rep), latn ? latsum / latn : 0, live ? f->level : 0, lost, lost + got, late, miss, g_sharp, f->game_us, f->read_us); shown = 0; latsum = 0; latn = 0; rep = t; if (csv && ++secs % 2 == 0) fflush(csv); }
     }
     g_run = false; if (csv) fclose(csv); LOG("fin"); ANativeActivity_finish(app->activity);
     while (!app->destroyRequested) { int ev; android_poll_source *src; if (ALooper_pollOnce(100, nullptr, &ev, (void **)&src) >= 0 && src) src->process(app, src); }

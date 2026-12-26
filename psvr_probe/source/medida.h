@@ -29,7 +29,7 @@ static uint64_t md_tsc(void) { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a)
 #ifndef MD_BLK_US
 #define MD_BLK_US  90000000ull
 #endif
-#define MD_NAME    "T4b"
+#define MD_NAME    "T4c"
 #elif defined CADENA
 #define MD_N       18
 #define MD_BLK_US  10000000ull

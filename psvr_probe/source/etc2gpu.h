@@ -2,7 +2,11 @@
 // etc2gpu.h: codificador ETC2 RGB rapido (modos individual, diferencial y planar) en C puro, para el PC y para la GPU de la PS4.
 // Es el mismo algoritmo que la demo 4 (niveles K y L). Sin tablas en memoria, sin llamadas y sin bucles que dependan de los datos.
 #pragma once
+#ifdef __AMDGCN__
+typedef unsigned uint32_t; typedef unsigned char uint8_t; typedef unsigned long uint64_t;
+#else
 #include <stdint.h>
+#endif
 #define E2_IN static inline __attribute__((always_inline))
 typedef struct { float r, g, b; } e2_v;
 E2_IN e2_v e2_mk(float r, float g, float b) { e2_v v = { r, g, b }; return v; }

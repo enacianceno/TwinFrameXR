@@ -106,9 +106,15 @@ static void cad_head(uint64_t t, float *q)
 }
 static uint32_t cad_which(const float *q)  // numero del paquete de cabeza con que se dibujo; el mas reciente si empatan
 {
-    uint32_t best = 0; float bd = .9999f;
+    // Por diferencia y no por producto: con la cabeza quieta todas se parecen y el producto premia a la que viene un pelo mas larga (T4b: 100 s mal etiquetados).
+    uint32_t best = 0; float bd = 2e-4f;
     while (__atomic_exchange_n(&cad_hl, 1, __ATOMIC_ACQUIRE)) { }
-    for (uint32_t i = 0; i < 64 && i < cad_out_n; i++) { const cad_out_t *o = &cad_out[(cad_out_n - 1 - i) & 63]; float d = 0; for (int k = 0; k < 4; k++) d += o->q[k] * q[k]; if (d < 0) d = -d; if (d > bd + 1e-7f) { bd = d; best = o->seq; } }
+    for (uint32_t i = 0; i < 64 && i < cad_out_n; i++) {
+        const cad_out_t *o = &cad_out[(cad_out_n - 1 - i) & 63]; float a = 0, b = 0;
+        for (int k = 0; k < 4; k++) { float d = o->q[k] - q[k], s = o->q[k] + q[k]; a += d * d; b += s * s; }
+        if (b < a) a = b;
+        if (a < bd) { bd = a; best = o->seq; if (a == 0.f) break; }
+    }
     __atomic_store_n(&cad_hl, 0, __ATOMIC_RELEASE);
     return best;
 }
@@ -121,16 +127,7 @@ static void cad_pose(uint64_t t, float *o, const float *ex, int n, uint32_t stri
     }
 }
 // --- lectura ---
-// Orden en memoria del mosaico 10 (PS4 normal, 32 bits, celda 128x64). Comprobado con las imagenes reales de T2l (ojos_a_png.py).
-static uint32_t cad_at(uint32_t x, uint32_t y, uint32_t pitch)
-{
-    #define B(v, i) ((v) >> (i) & 1)
-    uint32_t p = B(x, 0) | B(x, 1) << 1 | B(y, 0) << 2 | B(x, 2) << 3 | B(y, 1) << 4 | B(y, 2) << 5, tx = x >> 6, ty = y >> 3;
-    uint32_t c = (B(x, 3) ^ B(y, 3) ^ B(x, 4)) | (B(x, 4) ^ B(y, 4)) << 1 | (B(x, 5) ^ B(y, 5)) << 2;
-    uint32_t k = (B(tx, 0) ^ B(ty, 3)) | (B(tx, 1) ^ B(ty, 2) ^ B(ty, 3)) << 1 | (B(tx, 2) ^ B(ty, 1)) << 2 | (B(tx, 3) ^ B(ty, 0)) << 3;
-    #undef B
-    return p * 4 | c << 8 | k << 11 | ((y >> 6) * (pitch >> 7) + (x >> 7)) << 15;
-}
+#include "mosaico.h"
 enum { CD_IDLE, CD_WORK, CD_SEND };
 #define CAD_NONE 0x40000000u
 static volatile uint32_t cad_st, cad_next = CAD_NONE, cad_rows_done, cad_abort, cad_level_now, cad_auto_level, cad_sending;
@@ -138,7 +135,7 @@ static cad_geo cad_g; static uint64_t cad_blk[CAD_MAXBLK]; static cad_img_pkt ca
 static uint64_t cad_src[2], cad_ok[8], cad_t0; static uint32_t cad_pitch, cad_swap, cad_last_n, cad_nok;
 static uint32_t cad_sent_pk, cad_sent_fr, cad_err_pk, cad_aborts, cad_badtex, cad_late_n;
 typedef struct { uint64_t read, age; uint32_t n, max, late, got0, lost0, got1, lost1; } cad_stat; static cad_stat cad_s[CAD_LEVELS + 1];
-static uint32_t cad_down;
+static uint32_t cad_down, cad_fps_n[CAD_LEVELS + 1]; static uint64_t cad_fps_us[CAD_LEVELS + 1];
 static void cad_forget(void) { cad_nok = 0; }                      // las texturas cambiaron: hay que volver a comprobarlas
 static bool cad_known(uint64_t a, uint64_t n)
 {
@@ -241,30 +238,36 @@ static uint32_t cad_loss(const cad_stat *s) { uint32_t g = s->got1 - s->got0, l 
 // Hilo de observacion. Tramos 1-3: cada nivel. Despues, el mejor que no frene al juego ni pierda paquetes.
 #ifdef PARTIDA
 static uint32_t cad_changes;
-// Partida. Sin peticion de la Quest (0), automatico: empieza en el 2 y sube un escalon cada 10 s buenos hasta el mas nitido que aguante.
+#define CAD_START 4u
+#define CAD_TIGHT_US 23500u                // media de lectura: el limite es 26 ms
+// Partida. Sin peticion de la Quest (0), automatico: empieza en el 4 (T4b: 8 min sin fallos) y sube al 5 tras 10 s buenos.
 // Con peticion (boton B o Y), ese nivel. Los cortes sueltos del WiFi no dependen del nivel (T4a): solo baja si 4 ventanas seguidas de 2 s
 // pierden mas del 10 %, o si en 2 seguidas mas del 10 % de las lecturas no llega a tiempo. Tras una bajada, el siguiente intento de subir
 // espera el doble, hasta 80 s: asi no va y viene.
 static void cad_tick(uint64_t t)
 {
-    static int prev = -1; static uint64_t chk, good, hold = 10000000; static uint32_t g0, l0, a0, n0, want, cap = 2, bad, slow;
+    static int prev = -1; static uint64_t chk, good, hold = 10000000; static uint64_t r0, fu0; static uint32_t g0, l0, a0, n0, i0, fn0, fk, want, cap = CAD_START, bad, slow, p0, fail5;
     if (!hs_faking() || !vr_real_first) { cad_level_now = 0; return; }
     int k = md_where(hs_since(t, vr_real_first));
     if (k != prev) {                                                  // constancia en el disco cada 90 s, por si se cierra el juego sin salir
         if (prev >= 0 && prev < MD_N) { hs_txt x; x.n = 0; tx_t(&x, t); tx_s(&x, "PARTIDA tramo="); tx_u(&x, (uint64_t)prev + 1); tx_s(&x, " fotogramas="); tx_u(&x, md_st[prev].n); tx_s(&x, " media_us="); tx_u(&x, cad_ms(prev)); tx_s(&x, " mas_de_20ms="); tx_u(&x, md_st[prev].late20); tx_s(&x, " peor_us="); tx_u(&x, md_st[prev].max); tx_s(&x, " en_2d="); tx_u(&x, vr_starts2d); tx_c(&x, '\n'); hs.emit_now(x.b, x.n); cad_say(t, "sigue", cad_level_now); }
         prev = k;
     }
-    if (cad_req != want) { want = cad_req; cap = want ? CAD_LEVELS : 2; hold = 10000000; cad_say(t, want ? "pide la Quest" : "automatico", want); good = t; chk = 0; bad = slow = 0; }
-    uint32_t top = want ? want : CAD_LEVELS;
+    if (cad_req != want) { want = cad_req; cap = want ? CAD_LEVELS : CAD_START; hold = 10000000; cad_say(t, want ? "pide la Quest" : "automatico", want); good = t; chk = 0; bad = slow = fail5 = 0; }
+    uint32_t top = want ? want : CAD_LEVELS; if (fail5 >= 3 && top == CAD_LEVELS) top--;      // tres veces lento: esta consola no da para el 5, no se insiste
     if (!chk || hs_since(t, chk) > 2000000) {
         uint32_t g = cad_got - g0, l = cad_new(cad_lost_pk, l0), a = cad_aborts - a0, n = cad_sent_fr - n0 + a, now = top < cap ? top : cap;
-        if (chk && cad_alive(t) && g < 1u << 30 && g + l > 100) {
-            bool b = l * 10 > g + l, s = n > 20 && a * 10 > n; bad = b ? bad + 1 : 0; slow = s ? slow + 1 : 0;
+        const cad_stat *s5 = &cad_s[CAD_LEVELS]; uint32_t rn = s5->n - i0, rm = rn ? (uint32_t)((s5->read - r0) / rn) : 0;
+        if (chk && fk == (uint32_t)k && k < MD_N) { cad_fps_n[now] += md_st[k].n - fn0; cad_fps_us[now] += md_st[k].us - fu0; }   // ritmo del juego en cada nivel
+        bool few = g + l <= 100;                                      // casi nada llega a la Quest: o no se envia (lecturas abandonadas) o se pierde todo
+        if (chk && cad_alive(t) && g < 1u << 30 && (!few || n > 20)) {
+            bool b = few ? cad_sent_pk - p0 > 300 : l * 10 > g + l, s = n > 20 && a * 10 > n; if (now == CAD_LEVELS && n > 20 && (a * 20 > n || rm > CAD_TIGHT_US)) { s = true; slow = 1; }   // el 5 va justo: basta una ventana
+            bad = b ? bad + 1 : 0; slow = s ? slow + 1 : 0;
             if (b || s) good = t;
-            if ((bad >= 4 || slow >= 2) && now > 1) { cad_say(t, bad >= 4 ? "BAJA por perdidas" : "BAJA por lectura lenta", now - 1); bad = slow = 0; cap = now - 1; cad_down++; if (hold < 80000000) hold *= 2; }
+            if ((bad >= 4 || slow >= 2) && now > 1) { cad_say(t, bad >= 4 ? "BAJA por perdidas" : "BAJA por lectura lenta", now - 1); if (slow && now == CAD_LEVELS) fail5++; cap = now - 1; cad_down++; bad = slow = 0; if (hold < 80000000) hold *= 2; }
             else if (!b && !s && cap < top && hs_since(t, good) > hold) { cap++; good = t; cad_say(t, "SUBE", cap); }
         } else good = t;
-        g0 = cad_got; l0 = cad_lost_pk; a0 = cad_aborts; n0 = cad_sent_fr; chk = t;
+        g0 = cad_got; l0 = cad_lost_pk; p0 = cad_sent_pk; a0 = cad_aborts; n0 = cad_sent_fr; i0 = cad_s[CAD_LEVELS].n; r0 = cad_s[CAD_LEVELS].read; fk = (uint32_t)k; if (k < MD_N) { fn0 = md_st[k].n; fu0 = md_st[k].us; } chk = t;
     }
     uint32_t l = k == MD_IN_END ? 0 : top < cap ? top : cap; cad_auto_level = l;
     if (l != cad_level_now) { __atomic_store_n(&cad_level_now, l, __ATOMIC_SEQ_CST); if (cad_changes++ < 200) cad_say(t, "pasa a", l); }
@@ -302,7 +305,7 @@ static void cad_summary(void)
     mw_s(" nivel_final="); mw_u(cad_auto_level); mw_s(" bajadas="); mw_u(cad_down); mw_s(" ultimo_retraso_us="); mw_u(cad_lat_us); mw_s(" cabeza_peor_retraso_us="); mw_u(cad_late_us); mw_s(" cabezas_tarde="); mw_u(cad_late_pk); mw_s(" peor_pausa_sin_escuchar_us="); mw_u(cad_deaf); mw_c('\n');
     for (int l = 1; l <= CAD_LEVELS; l++) if (cad_s[l].n) {
         const cad_stat *s = &cad_s[l]; mw_s("    cadena_nivel_"); mw_u((uint64_t)l); mw_s(": imagenes="); mw_u(s->n); mw_s(" lectura_media_us="); mw_u(s->read / s->n); mw_s(" lectura_peor_us="); mw_u(s->max);
-        mw_s(" abandonadas="); mw_u(s->late); mw_s(" hasta_enviar_us="); mw_u(s->n > s->late ? s->age / (s->n - s->late) : 0); if (s->got1) { mw_s(" perdidos_por_mil="); mw_u(cad_loss(s)); } mw_c('\n');
+        mw_s(" abandonadas="); mw_u(s->late); mw_s(" hasta_enviar_us="); mw_u(s->n > s->late ? s->age / (s->n - s->late) : 0); if (s->got1) { mw_s(" perdidos_por_mil="); mw_u(cad_loss(s)); } if (cad_fps_n[l]) { mw_s(" fotogramas_del_juego="); mw_u(cad_fps_n[l]); mw_s(" media_us="); mw_u(cad_fps_us[l] / cad_fps_n[l]); } mw_c('\n');
     }
 }
 #else

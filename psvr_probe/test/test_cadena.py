@@ -15,7 +15,7 @@ class Rx:
         p = TMP + "/sim/rx_%d_%d.dll" % (os.getpid(), Rx.n); Rx.n += 1; import shutil; shutil.copy(RXD, p); r.d = d = C.CDLL(p); d.r_when.restype = U; d.r_q.restype = C.c_float; d.r_px.restype = C.c_void_p
         d.r_packet.argtypes = [C.c_char_p, C.c_int32, U]; d.r_head.argtypes = [C.c_char_p, C.c_uint32, U, C.c_void_p, C.c_uint32, C.c_uint32]
     def head(r, seq, t, q, fl=0, lat=0): b = C.create_string_buffer(80); r.d.r_head(b, seq, t, (C.c_float * 4)(*q), fl, lat); return b.raw
-    def img(r, e, z=0): nx, ny = r.d.r_n(13 + 2 * z), r.d.r_n(14 + 2 * z); return np.frombuffer(C.string_at(r.d.r_px(e, z), 384 * 512 * 4), np.uint8).reshape(384, 512, 4)[:ny, :nx, :3]
+    def img(r, e, z=0): nx, ny = r.d.r_n(13 + 2 * z), r.d.r_n(14 + 2 * z); return np.frombuffer(C.string_at(r.d.r_px(e, z), 448 * 512 * 4), np.uint8).reshape(448, 512, 4)[:ny, :nx, :3]
 class Red:                                             # WiFi: retraso, variacion, perdidas y desorden; en cada sentido
     def __init__(n, ms=4, jit=3, loss=0.0, burst=0.0, seed=1): n.a = (ms, jit, loss, burst); n.r = random.Random(seed); n.q = []; n.k = 0; n.off = 0; n.down = False
     def put(n, t, data):
@@ -63,7 +63,7 @@ class Chain:
                     else: d.k_work()
                 c.nw = t + (c.fila if d.k_state() == 1 else 300)
             if t >= c.nv: c.nv = t + 5000; d.w_tick(); d.h_tick()
-            c.s.adv(.0002 if d.k_state() != 1 else min(.0002, c.fila / 1e6))
+            c.s.adv(.0002 if d.k_state() != 1 else c.fila / 1e6 / math.ceil(c.fila / 200))
     pose_of = {}
     def frame(c):
         d = c.d; i = c.f & 1; L = c.lab[i]; t0 = c.now(); c.pose_of = {} if c.f == 0 else c.pose_of
@@ -84,22 +84,22 @@ def mean(v): return sum(v) / len(v) if v else float("nan")
 s = new(1); d = s.d; g = [d.k_at(x, y, IW) for x, y in ((0, 0), (5, 3), (129, 77), (1151, 1295), (640, 512), (333, 999))]; check("direccion de cada punto igual que la que ordeno las imagenes reales", g == [int(DIR[y, x]) for x, y in ((0, 0), (5, 3), (129, 77), (1151, 1295), (640, 512), (333, 999))], g)
 rr = random.Random(3); check("y en 20 000 puntos al azar", all(d.k_at(x, y, IW) == DIR[y, x] for x, y in ((rr.randrange(IW), rr.randrange(IH)) for _ in range(20000))))
 o3 = (C.c_uint32 * 3)(); f8 = (C.c_float * 8)(*UVR); d.k_geo.argtypes = [C.c_uint32] * 3 + [C.c_void_p, C.c_void_p]; geo = {}
-for l in (1, 2, 3, 4): assert d.k_geo(l, IW, IH, f8, o3); geo[l] = list(o3)
-check("niveles: menos bloques que el maximo y ninguna fila mas ancha que la memoria de trabajo", all(v[0] < 16384 and v[1] <= 256 and v[2] <= 128 for v in geo.values()), geo)
+for l in (1, 2, 3, 4, 5): assert d.k_geo(l, IW, IH, f8, o3); geo[l] = list(o3)
+check("niveles: menos bloques que el maximo y ninguna fila mas ancha que la memoria de trabajo", all(v[0] < 24576 and v[1] <= 320 and v[2] <= 128 for v in geo.values()), geo)
 print("bloques por nivel", geo, "Mbit/s a 30:", {l: round((v[0] * 8 + (v[0] + 159) // 160 * 154) * 8 * 30 / 1e6, 1) for l, v in geo.items()})
-check("nivel o tamano imposible: se rechaza", not d.k_geo(0, IW, IH, f8, o3) and not d.k_geo(5, IW, IH, f8, o3) and not d.k_geo(1, 8, 8, f8, o3) and not d.k_geo(1, 5000, 1296, f8, o3))
+check("nivel o tamano imposible: se rechaza", not d.k_geo(0, IW, IH, f8, o3) and not d.k_geo(6, IW, IH, f8, o3) and not d.k_geo(1, 8, 8, f8, o3) and not d.k_geo(1, 5000, 1296, f8, o3))
 R0 = Rx(); d.k_enc.restype = U; d.k_enc.argtypes = [C.c_char_p]; R0.d.r_dec.argtypes = [U, C.c_char_p]
 def techo(im): return np.vstack([np.hstack([codec(im[y:y + 4, x:x + 4, :3].reshape(16, 3)).reshape(4, 4, 3) for x in range(0, im.shape[1], 4)]) for y in range(0, im.shape[0], 4)])
 def codec(px): b = C.create_string_buffer(64); R0.d.r_dec(d.k_enc(px.astype(np.uint8).tobytes()), b); return np.frombuffer(b.raw, np.uint8).reshape(16, 4)[:, :3].astype(int)
 e1 = max(np.abs(codec(np.tile(c, (16, 1))) - c).max() for c in np.random.default_rng(1).integers(0, 256, (300, 3))); check("color liso: error de 5 como mucho", e1 <= 5, e1)
 ra = np.linspace(0, 255, 16)[:, None] * [1, .5, 0] + [0, 60, 255 * 0]; rb = ra.copy(); rb[:, 2] = 255 - ra[:, 0]; check("degradados, tambien con canales opuestos", np.abs(codec(ra) - ra).max() < 50 and np.abs(codec(rb) - rb).max() < 50, (np.abs(codec(ra) - ra).max(), np.abs(codec(rb) - rb).max()))
 from PIL import Image
-for l in (1, 2, 3, 4):
+for l in (1, 2, 3, 4, 5):
     c = Chain(); c.play(.3); c.nv = 1 << 62
     for _ in range(12): c.d.k_setlevel(l); c.frame()
     ref = real(0).astype(float); im = c.rx.img(0); st = 4 if l == 3 else 8; box = ref[:im.shape[0] * st, :im.shape[1] * st].reshape(im.shape[0], st, im.shape[1], st, 3).mean((1, 3)); q = psnr(im, box)
     full = np.asarray(Image.fromarray(im).resize((IW, IH), Image.BILINEAR)).copy()
-    if c.rx.d.r_n(7) in (2, 4): k = c.rx.img(0, 1); cw, ch = (288, 320) if l == 4 else (384, 432); x0, y0 = (IW - cw) // 2 & ~7, (IH - ch) // 2 & ~7; full[y0:y0 + ch, x0:x0 + cw] = np.asarray(Image.fromarray(k).resize((cw, ch), Image.BILINEAR)); qz = [psnr(np.asarray(Image.fromarray(c.rx.img(e, 1)).resize((cw, ch), Image.BILINEAR)), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)]; print("centro nivel", l, "dB", [round(x, 1) for x in qz]); top = [psnr(techo(real(e)[y0:y0 + ch, x0:x0 + cw]), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)] if l == 4 else [20, 20]; print("maximo del compresor", [round(x, 1) for x in top]); check("centro en su sitio y de cada ojo; en el nivel 4, tan bueno como permite el compresor", all(a > b - .1 for a, b in zip(qz, top)), (qz, top))
+    if c.rx.d.r_n(7) in (2, 4, 5): k = c.rx.img(0, 1); cw, ch = (288, 320) if l == 4 else (384, 432); x0, y0 = (IW - cw) // 2 & ~7, (IH - ch) // 2 & ~7; full[y0:y0 + ch, x0:x0 + cw] = np.asarray(Image.fromarray(k).resize((cw, ch), Image.BILINEAR)); qz = [psnr(np.asarray(Image.fromarray(c.rx.img(e, 1)).resize((cw, ch), Image.BILINEAR)), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)]; print("centro nivel", l, "dB", [round(x, 1) for x in qz]); top = [psnr(techo(real(e)[y0:y0 + ch, x0:x0 + cw]), real(e)[y0:y0 + ch, x0:x0 + cw]) for e in (0, 1)] if l >= 4 else [20, 20]; print("maximo del compresor", [round(x, 1) for x in top]); check("centro en su sitio y de cada ojo; en el 4 y el 5, tan bueno como permite el compresor", all(a > b - .1 for a, b in zip(qz, top)), (qz, top))
     Image.fromarray(full).save(TMP + f"/cad_nivel{l}.png"); mir = [psnr(c.rx.img(e), real(e)[:im.shape[0] * st, :im.shape[1] * st].reshape(im.shape[0], st, im.shape[1], st, 3).mean((1, 3))) for e in (0, 1)]
     check(f"nivel {l}: la imagen que llega a la Quest es la de la escena, cada ojo la suya", c.rx.d.r_n(7) == l and min(mir) > 22, (c.rx.d.r_n(7), mir))
 # === PARTE 1: prueba completa de 184 s, WiFi normal
@@ -125,6 +125,34 @@ check("y sigue mostrando imagenes", c.shown > 500 and c.rx.d.r_n(3) > 50)
 class Rafagas(Red):                                    # como el WiFi real (Quest, 25-12): nada durante hasta 20 ms y luego todo junto
     def put(n, t, data): n.k += 1; e = t // 20000 * 20000 + 22000; heapq.heappush(n.q, (e, n.k, data))
 c = Chain(down=Rafagas()).play(20); R = [c.rx.d.r_n(i) for i in (2, 3, 1)]; check("WiFi a rafagas sin perdidas: ninguna imagen a medias", R[0] > 280 and c.rx.d.r_n(11) == c.rx.d.r_n(12) and R[1] == 0 and R[2] == 0, R)
+# === PARTE 3b: nunca bloques de otra imagen, y paquetes bien contados
+c = Chain(); keep = []; f0 = c.dn.put; c.dn.put = lambda t, b: (keep.append(b), f0(t, b)); c.play(.3); c.nv = 1 << 62
+for _ in range(14): c.d.k_setlevel(5); c.frame()
+P = [b for b in keep if b[20] == 5]; fr = struct.unpack_from("<I", P[-1], 4)[0]; P = [b for b in P if struct.unpack_from("<I", b, 4)[0] == fr]; N = struct.unpack_from("<H", P[0], 18)[0]
+if len(P) < N: fr = fr - 2; P = [b for b in keep if b[20] == 5 and struct.unpack_from("<I", b, 4)[0] == fr]
+check("una imagen del nivel 5 entera para la prueba", len(P) == N and N > 100, (len(P), N))
+OFS = [i for i in range(0, 112, 4)]; SENT = 96
+def pk(i, frame, sent, col): b = bytearray(P[i]); struct.pack_into("<I", b, 4, frame); struct.pack_into("<I", b, SENT, sent); n = (len(b) - 112) // 8; b[112:] = struct.pack("<HHI", col, col, 0) * n; return bytes(b)
+RED, BLUE = 31 << 11, 31
+def rojo(r): return sum(int(((r.img(e, z)[..., 0] > 128)).sum()) for e in (0, 1) for z in (0, 1))
+def azul(r): return sum(int(((r.img(e, z)[..., 2] > 128)).sum()) for e in (0, 1) for z in (0, 1))
+def feed(r, frame, base, col, t, skip=()): return sum(r.d.r_packet(b, len(b), t + i * 100) for i in range(N) if i not in skip for b in [pk(i, frame, base + i, col)])
+n0 = struct.unpack_from("<I", P[0], SENT)[0]; r = Rx(); a = feed(r, 1000, n0, RED, 0); full = rojo(r); check("imagen completa: sale una vez", a == 1 and azul(r) == 0 and full > 300000, (a, full))
+a = feed(r, 1002, n0 + N, BLUE, 33000, {3, N - 5}) + r.d.r_tick(60000); check("faltan 2 paquetes: se conserva la ultima completa", a == 0 and rojo(r) == full and r.d.r_n(5) == 1000)
+a = feed(r, 1004, n0 + 2 * N, BLUE, 80000, {3, N - 5, N - 6}) + r.d.r_tick(120000); check("si pasan mas de 70 ms: sale la nueva, y lo que falta es de ella misma, sin un solo punto de la vieja", a == 1 and rojo(r) == 0 and azul(r) == full and r.d.r_n(21) == 480, (a, rojo(r), azul(r), full, r.d.r_n(21)))
+b = [pk(i, 1004, n0 + 2 * N + i, BLUE) for i in (3, N - 5, N - 6)]; a = sum(r.d.r_packet(x, len(x), 125000) for x in b); check("si llega el resto, sale entera", a == 1 and r.d.r_n(11) == N and r.d.r_n(21) == 0, a)
+a = feed(r, 1006, n0 + 3 * N, RED, 300000, set(range(0, 12))) + r.d.r_tick(400000); check("si falta mas de un cuarto de la vista completa, no se ensena", a == 0 and rojo(r) == 0 and r.d.r_n(20) >= 1, (a, r.d.r_n(20)))
+# la misma imagen real con huecos: el relleno se parece a la original
+r = Rx(); r.d.r_packet(P[0], len(P[0]), 0); [r.d.r_packet(b, len(b), 100000) for i, b in enumerate(P) if i not in (0, 4, 40, 60)]; a = r.d.r_tick(200000); r2 = Rx(); [r2.d.r_packet(b, len(b), 0) for b in P]; q = [psnr(r.img(e, z), r2.img(e, z).astype(float)) for e in (0, 1) for z in (0, 1)]; check("relleno con la imagen real: parecido a la completa (mas de 24 dB)", a == 1 and min(q) > 24, (a, q)); print("relleno, dB", [round(x, 1) for x in q])
+# contadores
+def cuenta(orden): r = Rx(); [r.d.r_packet(b, len(b), 0) for n in orden for b in [pk(n % N, 1000 + 2 * (n // N), 5000 + n, RED)]]; return [r.d.r_n(i) for i in (0, 1, 17, 18)]
+T = N * 12; rr = random.Random(4); des = sorted(range(T), key=lambda n: n + rr.random() * 40); q = set(rr.sample(range(1, T - 300), 25)); m = cuenta([n for n in range(T) if n not in q])
+check("perdidos: 25 de verdad, 25 contados", m == [T - 25, 25, 0, 0], m); check("en desorden: nada perdido ni repetido", cuenta(des) == [T, 0, 0, 0], cuenta(des)); m = cuenta([n for n in range(T) for _ in range(1 + (n % 10 == 0))]); check("repetidos: se cuentan aparte y no tapan perdidas", m == [T, 0, len(range(0, T, 10)), 0], m)
+m = cuenta([n for n in range(T) if n != 50] + [50]); check("llega muy tarde: sigue contado como perdido, y aparte", m == [T, 1, 0, 1] or m == [T - 1, 1, 0, 1], m); m = cuenta(list(range(400)) + list(range(1100, T))); check("silencio largo: se cuentan los 700", m[1] == 700, m)
+r = Rx(); L = []
+for n in range(3000):
+    if rr.random() > .1: b = pk(n % N, 1000 + 2 * (n // N), 5000 + n, RED); r.d.r_packet(b, len(b), 0); L.append(r.d.r_n(1))
+check("la cuenta de perdidos nunca baja (en T4b bajaba y engano a la PS4)", all(b >= a for a, b in zip(L, L[1:])) and L[-1] > 200); b = pk(0, 3, 1, RED); r.d.r_packet(b, len(b), 0); check("si la PS4 empieza de nuevo, no se inventan perdidas", r.d.r_n(1) == L[-1])
 # === PARTE 4: senal perdida, salida y seguridad
 c = Chain(yaw=lambda s: 30.0).play(1); d = c.d; g0 = c.given[-1][1]; c.up.down = True; t = c.now(); n0 = c.out; c.play(1.2); G = [(x - t, g) for x, g in c.given if x > t]; st = [abs(b[1] - a[1]) for a, b in zip(G, G[1:])]
 check("senal perdida: la cabeza vuelve al frente en 1 s, sin saltos", abs(g0 - 30) < .01 and abs(G[-1][1]) < .01 and max(st) < 2.5 and min(x for x, g in G if abs(g) < .1) < 1.2e6, (g0, G[-1], max(st)))

@@ -69,10 +69,30 @@ static int gpu_on, gpu_bad, gpu_maps, gpu_jobs, gpu_pend, gpu_mode, gpu_at; stat
 static uint32_t gpu_base = 5, gpu_mbps = 4000;
 enum { GM_OK, GM_HANG, GM_LATE, GM_CORRUPT, GM_NOCOPY, GM_CLOCK, GM_SLOW, GM_GUARD, GM_SRC, GM_MID };
 static bool gpu_in(uint64_t a, uint64_t n, uint32_t lo, uint32_t hi) { return a >= gpu_mem_a + lo && a + n <= gpu_mem_a + hi && a + n > a; }
+static uint32_t gpu_reg[0x100]; static int gpu_disp;
+static uint32_t gpu_w(uint32_t i);
+// Orden del compresor: se comprueba cada registro y se hace lo que haria la GPU leyendo la imagen con SU descriptor.
+static void gpu_etc(uint32_t p, int doit)
+{
+    #define R(i) gpu_reg[(i) - 0x200]
+    static const uint32_t code_n = sizeof etc2_gcn / 4; uint64_t code = (uint64_t)R(0x20c) << 8 | (uint64_t)R(0x20d) << 40, tex = (uint64_t)R(0x240) << 8 | (uint64_t)(R(0x241) & 255) << 40, out = R(0x24c) | (uint64_t)R(0x24d) << 32;
+    uint32_t w = (R(0x242) & 0x3fff) + 1, h = (R(0x242) >> 14 & 0x3fff) + 1, pitch = (R(0x244) >> 13 & 0x3fff) + 1, ow = R(0x24e) & 0xffff, oh = R(0x24e) >> 16;
+    bool ok = R(0x215) == 0x170 && R(0x216) == ~0u && R(0x217) == ~0u && R(0x207) == 8 && R(0x208) == 8 && R(0x209) == 1 && !(code & 255) && !(tex & 255) && gpu_in(code, code_n * 4, GJ_CODE, GJ_TEX) && gpu_in(tex, (uint64_t)pitch * ((h + 63) & ~63u) * 4, GJ_TEX, GJ_REF)
+        && (R(0x241) & ~255u) == 10u << 20 && R(0x243) == 0x90A00FACu && !R(0x245) && !R(0x246) && !R(0x247) && R(0x248) == 0x92 && !R(0x249) && !R(0x24a) && !R(0x24b) && !R(0x24f) && w == ow && h == oh && gpu_in(out, (uint64_t)ow * oh / 2, GJ_DST, GJ_DST + GJ_COPY)
+        && gpu_w(p + 1) == (ow / 4 + 7) / 8 && gpu_w(p + 2) == (oh / 4 + 7) / 8 && gpu_w(p + 3) == 1 && gpu_w(p + 4) == 0x45
+        && (R(0x212) & 63) * 4 + 4 >= ETC2_GCN_VGPRS && (R(0x212) >> 6 & 15) * 8 + 8 >= ETC2_GCN_SGPRS && (R(0x212) >> 12) == (0xF0u | 1u << 9) && R(0x213) == (16u << 1 | 1u << 7 | 1u << 8 | 1u << 11);
+    if (ok) for (uint32_t i = 0; i < code_n; i++) ok &= ((uint32_t *)code)[i] == etc2_gcn[i];
+    if (!ok) { gpu_bad++; return; }
+    #undef R
+    if (!doit) return;
+    gpu_disp++; static uint8_t done; static uint32_t memo[GJ_ETC / 4]; uint32_t *o = done ? memo : memo;      // el resultado es siempre el mismo: se calcula una vez
+    if (!done) for (uint32_t y = 0; y < oh; y += 4) for (uint32_t x = 0; x < ow; x += 4, o += 2) { e2_v c[16]; for (uint32_t i = 0; i < 16; i++) { const uint8_t *q = (const uint8_t *)tex + cad_at(x + (i >> 2), y + (i & 3), pitch); c[i] = e2_mk(q[0], q[1], q[2]); } e2_block(c, o, o + 1); }
+    done = 1; for (uint32_t i = 0; i < GJ_ETC / 4; i++) ((uint32_t *)out)[i] = memo[i];
+}
 static uint32_t gpu_w(uint32_t i) { return ((volatile uint32_t *)gpu_ring)[i & (gpu_size - 1)]; }
 static void gpu_exec(int doit)           // doit=0: solo mirar y sumar lo que copia
 {
-    uint32_t p = gpu_rd, n = 0, eops = 0; uint64_t bytes = 0;
+    uint32_t p = gpu_rd, n = 0, eops = 0, etc = 0; uint64_t bytes = 0;
     bool hit = gpu_mode && gpu_jobs == gpu_at;
     while (p != gpu_next && n < gpu_size) {
         uint32_t h = gpu_w(p), op = h >> 8 & 0xff, len = (h >> 16 & 0x3fff) + 2; uint64_t w[7];
@@ -80,7 +100,7 @@ static void gpu_exec(int doit)           // doit=0: solo mirar y sumar lo que co
         for (uint32_t i = 0; i < 7; i++) w[i] = gpu_w(p + i);
         if (op == 0x49) {
             uint64_t at = w[3] | w[4] << 32, v = w[5] | w[6] << 32; uint32_t sel = (uint32_t)w[2] >> 29;
-            if (len != 7 || w[1] != 0x528 || (w[2] & 0x1fffffff) || (sel != 2 && sel != 3) || (at & 7) || !gpu_in(at, 8, GJ_RECS, GJ_SRC)) gpu_bad++;
+            if (len != 7 || (w[1] != 0x528 && !(w[1] == 0x30514 && etc && eops)) || (w[2] & 0x1fffffff) || (sel != 2 && sel != 3) || (at & 7) || !gpu_in(at, 8, GJ_RECS, GJ_SRC)) gpu_bad++;
             else if (doit) { uint64_t c = (gpu_t + 7 + (eops ? gpu_us : 0)) * 100; if (hit && gpu_mode == GM_CLOCK) c = eops ? 1 : 5000; *(volatile uint64_t *)at = sel == 3 ? c : v; }
             eops++;
         } else if (op == 0x50) {
@@ -88,7 +108,10 @@ static void gpu_exec(int doit)           // doit=0: solo mirar y sumar lo que co
             if (len != 7 || w[1] || (k & ~0x1fffffull) || !k || (k & 3) || (s & 3) || (d & 3) || !gpu_in(s, k, GJ_SRC, GJ_SRC + GJ_COPY) || !gpu_in(d, k, GJ_DST, GJ_DST + GJ_COPY)) gpu_bad++;
             else if (doit && !(hit && gpu_mode == GM_NOCOPY)) for (uint64_t i = 0; i < k / 8; i++) ((uint64_t *)d)[i] = ((uint64_t *)s)[i];
             bytes += k;
-        } else if (op != 0x10) gpu_bad++;
+        } else if (op == 0x58) { if (len != 7 || (w[1] != 0x28C00000 && !(gpu_disp && w[1] == 0x00400000)) || w[2] != ~0u || w[3] != 0xff || w[4] || w[5] || w[6] != 10) gpu_bad++; }
+        else if (op == 0x76) { if (w[1] < 0x200 || w[1] + len - 2 > 0x300) gpu_bad++; else for (uint32_t i = 0; i < len - 2; i++) gpu_reg[w[1] - 0x200 + i] = gpu_w(p + 2 + i); }
+        else if (op == 0x15) { if (len != 5 || etc++) gpu_bad++; else if (!(hit && gpu_mode == GM_NOCOPY)) gpu_etc(p, doit); bytes += 4 << 20; }
+        else if (op != 0x10) gpu_bad++;
         p += len; n += len; if ((p & (gpu_size - 1)) == gpu_next) p = gpu_next;
     }
     if (p != gpu_next || eops != 3) gpu_bad++;
@@ -452,7 +475,8 @@ X uint32_t j_avoided(void) { return gj_avoid; }
 X void j_queues(uint64_t q) { gn_queues = q; }
 X int j_level(int k) { return md_plan[k].level | md_plan[k].load << 4 | md_plan[k].turned << 8 | md_plan[k].full << 9; }
 // Construye una orden de cada escalon y cuenta las palabras utiles; el hueco debe quedar lleno y bien cerrado.
-X uint32_t j_words(int lvl) { static uint32_t w[GJ_SLOT_DW + 1]; w[GJ_SLOT_DW] = 0x5a5a5a5a; uint32_t u = gj_build(w, gj_bytes[lvl], gj_mem + GJ_RECS, 1); return w[GJ_SLOT_DW] == 0x5a5a5a5a && ((w[u] >> 16 & 0x3fff) + 2 == GJ_SLOT_DW - u) ? u : 0; }
+X int j_disp(void) { return gpu_disp; }
+X uint32_t j_words(int lvl) { static uint32_t w[GJ_SLOT_DW + 1]; w[GJ_SLOT_DW] = 0x5a5a5a5a; uint32_t u = gj_build(w, (uint32_t)lvl, gj_mem + GJ_RECS, 1); return w[GJ_SLOT_DW] == 0x5a5a5a5a && ((w[u] >> 16 & 0x3fff) + 2 == GJ_SLOT_DW - u) ? u : 0; }
 
 #ifdef CADENA
 // --- v1.26: cadena minima ---
