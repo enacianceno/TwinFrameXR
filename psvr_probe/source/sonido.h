@@ -7,12 +7,19 @@
 // - Si el puerto se abrio antes de poner los ganchos no se conoce su formato: se deduce de los canales, del ritmo y de los propios datos.
 // Firmas, puertos y formatos: shadPS4 audioout.h (solo la interfaz).
 #pragma once
+#ifdef FARPOINT      // farpoint_sonido.h: los sonidos sueltos (3D) se suman al fondo de 8 canales
+static void fo_objs(int32_t h, uint32_t n);
+#endif
 #define SN_FIRST 108
 #define SN_N     6
 enum { SN_OPEN, SN_CLOSE, SN_OUT, SN_OUTS, SN_VOL, SN_STATE };
 #define SN_RING  16384u              // muestras estereo: 341 ms
 #define SN_PORTS 12
-typedef struct { int32_t h; uint32_t len, fmt, chan, calls, silent, bad, miss; bool known; int32_t vol[8]; uint64_t from, last; float peak; } sn_port;   // fmt: 0-2, 6 enteros de 16 bits; 3-5, 7 decimales
+typedef struct { int32_t h; uint32_t len, fmt, chan, calls, silent, bad, miss; bool known;
+#ifdef AC7
+    uint32_t seen, isint; float d1a, d1b, d2, d8;      // para averiguar los canales
+#endif
+    int32_t vol[8]; uint64_t from, last; float peak; } sn_port;   // fmt: 0-2, 6 enteros de 16 bits; 3-5, 7 decimales
 static sn_port sn_p[SN_PORTS]; static uint32_t sn_np;
 static int16_t sn_ring[SN_RING][2]; static volatile uint32_t sn_w, sn_seq, sn_at_pos; static volatile uint64_t sn_at_us; static uint32_t sn_r;
 static uint32_t sn_sent, sn_err, sn_skip, sn_muted, sn_blocks, sn_open_n; static volatile uint32_t sn_lk, sn_src;
@@ -25,6 +32,29 @@ static void sn_say(const sn_port *p, const char *what)
     hs_txt x; x.n = 0; tx_t(&x, hs.now_us()); tx_s(&x, "SONIDO "); tx_s(&x, what); tx_s(&x, " puerto="); tx_x(&x, (uint32_t)p->h); tx_s(&x, " muestras="); tx_u(&x, p->len); tx_s(&x, " canales="); tx_u(&x, p->chan);
     tx_s(&x, p->known ? sn_float(p->fmt) ? " formato=decimal\n" : " formato=16bits\n" : " formato=?\n"); hs.emit_now(x.b, x.n);
 }
+#ifdef AC7
+// v0.7, Ace Combat 7: el juego suena por varios puertos a la vez (AC7_vr4: 8 canales de 256, 2 de 512 y 2 de 256), cada uno en su hilo. La consola los
+// suma para la TV; con un solo puerto al mando solo salia uno. Aqui se suman igual: manda el de mas canales y los demas esperan en una cola corta.
+#define SN_Q 8192u
+typedef struct { int16_t s[SN_Q][2]; uint32_t w, r; bool run; float top; } sn_queue;
+static sn_queue sn_q[SN_PORTS]; static uint32_t sn_cut, sn_over; static uint64_t sn_lv;
+static int16_t sn_s16(float x);
+static void sn_push(sn_queue *q, uint32_t n, uint32_t room)
+{
+    if (q->w - q->r + n > room + 2048 || q->w - q->r + n > SN_Q) { q->r = q->w; if (q->run) sn_over++; q->run = false; }      // se atraso demasiado: se empieza de nuevo
+    for (uint32_t i = 0; i < n; i++) { q->s[(q->w + i) % SN_Q][0] = sn_s16(sn_mix[i][0]); q->s[(q->w + i) % SN_Q][1] = sn_s16(sn_mix[i][1]); }
+    q->w += n;
+}
+// Suma n muestras de la cola a la mezcla. Entra subiendo y, si se acaba, sale bajando: sin chasquidos.
+static void sn_pull(sn_queue *q, uint32_t n, uint32_t room)
+{
+    uint32_t c = q->w - q->r; bool in = false, out = false;
+    if (!q->run) { if (c < room) return; q->run = in = true; }
+    if (c < 2 * n && c < room / 2) { out = true; if (c > n) c = n; } else c = n;
+    for (uint32_t i = 0; i < c; i++) { float g = in ? (float)(i + 1) / (float)c : out ? (float)(c - 1 - i) / (float)c : 1.f; g /= 32767.f; const int16_t *f = q->s[(q->r + i) % SN_Q]; sn_mix[i][0] += (float)f[0] * g; sn_mix[i][1] += (float)f[1] * g; }
+    q->r += c; if (out) { q->r = q->w; q->run = false; sn_cut++; }
+}
+#endif
 static sn_port *sn_find(int32_t h, bool add)
 {
     for (uint32_t i = 0; i < sn_np; i++) if (sn_p[i].h == h) return &sn_p[i];
@@ -33,17 +63,45 @@ static sn_port *sn_find(int32_t h, bool add)
     if (!p) { if (sn_np >= SN_PORTS) return NULL; p = &sn_p[sn_np++]; }
     uint8_t *z = (uint8_t *)p; for (size_t i = 0; i < sizeof *p; i++) z[i] = 0;
     p->h = h; for (int i = 0; i < 8; i++) p->vol[i] = 32768;
+#ifdef AC7
+    sn_queue *q = &sn_q[p - sn_p]; q->r = q->w; q->run = false; q->top = 0;
+#endif
     return p;
 }
+#ifdef AC7
+// v0.8: cuantos canales lleva de verdad un puerto que no vimos abrir. sceAudioOutGetPortState dice los de la SALIDA (la TV: 2), no los del puerto: en
+// AC7_vr4 y vr5 se leyo como estereo uno de 8 y sono agudo y roto. El sonido cambia poco de una muestra a la siguiente del mismo canal: la distancia (1, 2
+// u 8) a la que menos cambia es el numero de canales. Se suma durante 8 bloques con sonido, o 64 si no esta claro; si ni asi, se empieza otra vez: antes callar que sonar roto. 0: no se sabe.
+static uint32_t sn_count(sn_port *p, const void *d, bool fl)
+{
+    const float *f = (const float *)d; const int16_t *q = (const int16_t *)d; uint32_t n = p->len; float a = 0, b = 0, c = 0, e = 0, m = 0, x[9];
+    if (p->isint != (fl ? 1u : 2u)) { p->isint = fl ? 1 : 2; p->seen = 0; p->d1a = p->d1b = p->d2 = p->d8 = 0; }
+#define SN_V(i) (fl ? f[i] : (float)q[i] / 32768.f)
+#define SN_D(k) (x[k] > x[0] ? x[k] - x[0] : x[0] - x[k])
+    for (uint32_t i = 0; i + 8 < n; i++) { for (uint32_t k = 0; k < 9; k++) x[k] = SN_V(i + k); m += x[0] < 0 ? -x[0] : x[0]; if (i & 1) b += SN_D(1); else a += SN_D(1); c += SN_D(2); e += SN_D(8); }
+    if (!(m > 1e-3f * (float)n) || !(m < 8.f * (float)n)) return 0;      // casi callado: no dice nada
+    p->d1a += a / m; p->d1b += b / m; p->d2 += c / m; p->d8 += e / m; p->seen++;
+    float s = p->d2 < p->d8 ? p->d2 : p->d8, l = p->d2 < p->d8 ? p->d8 : p->d2; if (p->seen < 8 || (l < 1.5f * s && p->seen < 64)) return 0;
+    if (l < 1.2f * s) { p->seen = 0; p->d1a = p->d1b = p->d2 = p->d8 = 0; return 0; }
+    uint32_t ch = p->d8 < p->d2 ? 8 : 2; a = p->d1a; b = p->d1b; if (ch == 2 && a + b < .7f * p->d2 && a < 1.25f * b && b < 1.25f * a) ch = 1;      // en uno solo, todos los pasos son iguales
+    hs_txt t; t.n = 0; tx_t(&t, hs.now_us()); tx_s(&t, "SONIDO CANALES puerto="); tx_x(&t, (uint32_t)p->h); tx_s(&t, " -> "); tx_u(&t, ch); tx_s(&t, " cambio_medio_x1000: a_1="); tx_u(&t, (uint32_t)((a + b) * 1000.f / (float)p->seen)); tx_s(&t, " a_2="); tx_u(&t, (uint32_t)(p->d2 * 1000.f / (float)p->seen));
+    tx_s(&t, " a_8="); tx_u(&t, (uint32_t)(p->d8 * 1000.f / (float)p->seen)); tx_s(&t, " bloques="); tx_u(&t, p->seen); tx_c(&t, '\n'); hs.emit_now(t.b, t.n);
+    return ch;
+}
+#endif
 // Deduce lo que falta de un puerto abierto antes de que llegaramos. Mientras no este claro no se envia nada.
 static bool sn_guess(sn_port *p, const void *d, uint64_t t)
 {
     if (p->known) return true;
+#ifdef AC7
+    p->chan = 2;                                                     // provisional: lo dicen los datos, mas abajo
+#else
     if (!p->chan) {
         uint32_t st[8] = { 0 }; hs_fn f = hs_f[SN_FIRST + SN_STATE].real; if (!f || (int32_t)f((uint64_t)(uint32_t)p->h, (uint64_t)st, 0, 0, 0, 0) < 0) return false;
         uint32_t c = st[0] >> 16 & 255; if (c != 1 && c != 2 && c != 8) return false;
         p->chan = c;
     }
+#endif
     if (p->calls == 32) p->from = t;
     if (p->calls < 160) return false;                                // 128 bloques: a 48 kHz dicen cuantas muestras lleva cada uno
     if (!p->len) { uint32_t n = (uint32_t)((t - p->from) * 48 / 1000 / (p->calls - 32)); p->len = (n + 128) / 256 * 256; if (!p->len || p->len > 2048) { p->len = 0; p->calls = 0; return false; } }
@@ -53,6 +111,10 @@ static bool sn_guess(sn_port *p, const void *d, uint64_t t)
     for (uint32_t i = 0; i < n; i++) if (w[i] & 0x7fffffffu) { uint32_t e = w[i] >> 23 & 255; all++; ok += e >= 100 && e <= 129; }      // 2^-27 .. 8
     if (all < 64) return false;
     bool fl = ok * 10 > all * 9; if (!fl && ok * 10 > all * 6) return false;      // dudoso: se espera a otro bloque
+#ifdef AC7
+    uint32_t ch = sn_count(p, d, fl); if (!ch) return false;
+    p->chan = ch;
+#endif
     p->fmt = p->chan == 1 ? fl ? 3 : 0 : p->chan == 2 ? fl ? 4 : 1 : fl ? 5 : 2; p->known = true; sn_say(p, "deducido"); return true;
 }
 // Suma un bloque a la mezcla. 8 canales: izquierda, derecha, centro, graves (no se usa, como al reducir en una TV) y cuatro de los lados.
@@ -81,7 +143,11 @@ static void sn_odd(const sn_port *p, const void *d)
 static uint32_t sn_tap(uint32_t n, const int32_t *h, const void *const *d)
 {
     uint32_t quiet = 0, len = 0; uint64_t t = hs.now_us();
+#ifdef AC7
+    for (int k = 0; __atomic_exchange_n(&sn_lk, 1, __ATOMIC_ACQUIRE); k++) { if (k == 20) return 0; hs.sleep_us(50); }      // varios hilos de sonido: se espera al otro, 1 ms como mucho (un bloque dura 5)
+#else
     if (__atomic_exchange_n(&sn_lk, 1, __ATOMIC_ACQUIRE)) return 0;      // otro hilo de sonido esta dentro: este bloque no se copia; nadie espera
+#endif
     bool on = sn_want(); sn_port *use[8]; const void *ud[8]; uint32_t m = 0;
     for (uint32_t i = 0; i < n && i < 32; i++) {
         if (!sn_eligible(h[i]) || !d[i]) continue;
@@ -91,8 +157,32 @@ static uint32_t sn_tap(uint32_t n, const int32_t *h, const void *const *d)
         if (!sn_guess(p, d[i], t)) { if (++p->miss == 2000 || p->miss == 40000) sn_odd(p, d[i]); continue; }
         if (!vr_can((uint64_t)d[i], (uint64_t)p->len * p->chan * (sn_float(p->fmt) ? 4 : 2), VR_RD, NULL)) { p->bad++; continue; }
         if (cad_flags & CAD_F_MUTE) quiet |= 1u << i;
+#ifdef AC7
+        if (m < 8) { ud[m] = d[i]; use[m++] = p; }
+#else
         if (m < 8 && (!len || p->len == len)) { len = p->len; ud[m] = d[i]; use[m++] = p; }
+#endif
     }
+#ifdef AC7
+    if (on && m) {
+        sn_port *s = sn_src ? sn_find((int32_t)sn_src, false) : NULL; if (s && (!s->known || hs_since(t, s->last) > 100000)) s = NULL;
+        for (uint32_t i = 0; i < m; i++) if (!s || use[i]->chan > s->chan) s = use[i];
+        if (sn_src != (uint32_t)s->h) { sn_src = (uint32_t)s->h; sn_queue *q = &sn_q[s - sn_p]; q->r = q->w; q->run = false; sn_say(s, "manda"); }
+        for (uint32_t pass = 0; pass < 2; pass++) for (uint32_t i = 0; i < m; i++) {      // primero las colas; al final, el que manda
+            sn_port *p = use[i]; if ((p == s) != (pass == 1)) continue;
+            len = p->len; for (uint32_t k = 0; k < len; k++) sn_mix[k][0] = sn_mix[k][1] = 0;
+            sn_add(p, ud[i]); sn_queue *q = &sn_q[p - sn_p]; if (p->peak > q->top) q->top = p->peak;
+            if (!pass) { sn_push(q, len, len + s->len + 1024); continue; }
+#ifdef FARPOINT
+            fo_objs(p->h, len);
+#endif
+            for (uint32_t k = 0; k < sn_np; k++) if (&sn_p[k] != s && sn_p[k].h && sn_p[k].known) sn_pull(&sn_q[k], len, sn_p[k].len + len + 1024);
+            uint32_t w = sn_w; for (uint32_t k = 0; k < len; k++) { int16_t *o = sn_ring[(w + k) % SN_RING]; o[0] = sn_s16(sn_mix[k][0]); o[1] = sn_s16(sn_mix[k][1]); }
+            __atomic_add_fetch(&sn_seq, 1, __ATOMIC_SEQ_CST); sn_at_pos = w; sn_at_us = t; __atomic_add_fetch(&sn_seq, 1, __ATOMIC_SEQ_CST);
+            __atomic_store_n(&sn_w, w + len, __ATOMIC_RELEASE); sn_blocks++;
+        }
+    }
+#else
     if (on && m) {
         // Un solo reloj: el del puerto que manda. Otro que llegue por separado solo lo releva si aquel calla o desaparece medio segundo.
         sn_port *s = NULL; bool mine = false; for (uint32_t i = 0; i < m; i++) mine |= (uint32_t)use[i]->h == sn_src;
@@ -106,6 +196,7 @@ static uint32_t sn_tap(uint32_t n, const int32_t *h, const void *const *d)
             __atomic_store_n(&sn_w, w + len, __ATOMIC_RELEASE); sn_blocks++;
         }
     }
+#endif
     __atomic_store_n(&sn_lk, 0, __ATOMIC_RELEASE);
     if (!on) quiet = 0;                                                  // sin la Quest, la TV suena siempre
     if (quiet) sn_muted++;
@@ -124,8 +215,21 @@ static void sn_send(void)
 {
     static uint32_t first; uint32_t w = __atomic_load_n(&sn_w, __ATOMIC_ACQUIRE);
     if (!cad.send || !sn_want()) { first = sn_r = w; return; }
+#ifdef AC7
+    // Cada medio minuto, lo mas fuerte que ha sonado por cada puerto (1000 = tope). No se guarda sonido.
+    if (hs_since(hs.now_us(), sn_lv) > 30000000) {
+        sn_lv = hs.now_us(); hs_txt x; x.n = 0; tx_t(&x, sn_lv); tx_s(&x, "SONIDO NIVELES manda="); tx_x(&x, sn_src);
+        for (uint32_t i = 0; i < sn_np && i < 6; i++) { tx_c(&x, ' '); tx_x(&x, (uint32_t)sn_p[i].h); tx_c(&x, '='); if (sn_p[i].known) tx_u(&x, (uint32_t)(sn_q[i].top * 1000.f)); else tx_c(&x, '?'); sn_q[i].top = 0; }
+        tx_s(&x, " cortes="); tx_u(&x, sn_cut); tx_s(&x, " atrasos="); tx_u(&x, sn_over); tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+    }
+#endif
     if (w - sn_r > 4096) { sn_skip++; first = sn_r = w - 512; }          // 85 ms de atraso: se salta lo viejo
+#ifdef AC7
+    // v0.9: una tercera copia 43 ms despues (AC7_vr6: rafagas de perdidas de la WiFi mas largas que 16 ms). La Quest descarta las repetidas; cuesta 1,6 Mbit/s.
+    for (int k = 0; k < 4 && w - sn_r >= CAD_SND_N; k++) { sn_pk(sn_r); if (sn_r - first >= 3 * CAD_SND_N) sn_pk(sn_r - 3 * CAD_SND_N); if (sn_r - first >= 8 * CAD_SND_N) sn_pk(sn_r - 8 * CAD_SND_N); sn_r += CAD_SND_N; }
+#else
     for (int k = 0; k < 4 && w - sn_r >= CAD_SND_N; k++) { sn_pk(sn_r); if (sn_r - first >= 3 * CAD_SND_N) sn_pk(sn_r - 3 * CAD_SND_N); sn_r += CAD_SND_N; }
+#endif
 }
 // --- ganchos: siempre se llama a la real, con su misma respuesta ---
 #define SN_IN(k) __atomic_add_fetch(&hs_inside, 1, __ATOMIC_ACQ_REL); __atomic_add_fetch(&hs_f[SN_FIRST + (k)].calls, 1, __ATOMIC_RELAXED); hs_fn real = hs_f[SN_FIRST + (k)].real

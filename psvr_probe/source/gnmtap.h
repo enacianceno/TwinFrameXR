@@ -57,6 +57,9 @@ static __attribute__((used, sysv_abi, noinline)) void gn_pre(uint32_t k, const u
     __atomic_add_fetch(&hs_f[GN_FIRST + k].calls, 1, __ATOMIC_RELAXED);
     if (k == GN_DING || k == GN_DINGW) __atomic_or_fetch(&gn_queues, 1ull << (gn_arg(r, 0) & 63), __ATOMIC_RELAXED);
     if (k == GN_MAP || k == GN_MAPP) { uint32_t i = __atomic_fetch_add(&gn_nmap, 1, __ATOMIC_RELAXED); if (i < 16) gn_map[i] = (uint32_t)(gn_arg(r, 0) << 8 | (gn_arg(r, 1) & 255)); }
+#ifdef AC7
+    if (k == GN_DONE || k == GN_RFLIP || k == GN_RFLIPW) es_mark(ES_DONE, 0);
+#endif
     if (md_running() && !md_quiet) {
 #ifndef PARTIDA                       // una partida entera no cabe: solo entregas, lecturas y envios
         md_put(EV_GNM, k, (uint32_t)gn_arg(r, 0));

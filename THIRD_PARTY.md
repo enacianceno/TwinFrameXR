@@ -2,7 +2,7 @@
 
 TwinFrameXR se publica con licencia GPL-3.0 (ver [LICENSE](LICENSE)). **Este repositorio no contiene archivos de terceros**: solo código propio. Lo que sigue es lo que se necesita para compilarlo, lo que acaba dentro de los compilados y lo que se consultó. Las licencias se comprobaron el 25-12-2026 en los textos de cada proyecto.
 
-## Acaba dentro del plugin (`psvr_probe.prx`)
+## Acaba dentro de los plugins (`psvr_probe.prx`, `psvr_ac7.prx` y `psvr_farpoint.prx`)
 
 | Componente | Licencia | Con GPLv3 | Qué se usa |
 |---|---|---|---|
@@ -12,7 +12,7 @@ TwinFrameXR se publica con licencia GPL-3.0 (ver [LICENSE](LICENSE)). **Este rep
 
 `HDE64` (© 2008-2009 Vyacheslav Patkov) viene con el SDK de GoldHEN y se compila con él, pero el enlazador no lo incluye en el plugin. El SDK conserva su aviso de autoría sin el texto de su licencia, así que esa licencia queda sin comprobar.
 
-## Acaba dentro de la app (`cadena.apk`)
+## Acaba dentro de la app (`TwinFrameXR.apk`)
 
 | Componente | Licencia | Con GPLv3 | Qué se usa |
 |---|---|---|---|
@@ -24,7 +24,7 @@ TwinFrameXR se publica con licencia GPL-3.0 (ver [LICENSE](LICENSE)). **Este rep
 
 Apache-2.0 es compatible con la versión 3 de la GPL, pero **no** con la 2.
 
-Quien reparta compilados debe acompañarlos de los avisos y textos de estas licencias. Este repositorio no reparte ninguno.
+Quien reparta compilados debe acompañarlos de los avisos y textos de estas licencias. La descarga los lleva en `LICENCIAS.txt`.
 
 ## Herramientas para compilar y probar (no se reparten)
 

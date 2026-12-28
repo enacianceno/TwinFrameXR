@@ -32,7 +32,19 @@ enum { DL_INIT = 6, DL_OPEN, DL_UPDATE, DL_GETSTATUS, DL_RESULT, DL_CLOSE, DL_TE
 #define DL_RUN_US   1000000ull
 #define DL_MAX_ALL  100     // v1.22: tope de seguridad. Con 1 s por ventana, 60 s no dan para tantas: se deja de fingir TODO
 
-enum { DL_NONE, DL_RUN, DL_OK, DL_CANCEL };
+#ifdef FARPOINT      // fp-0.2, DL_WAIT: el juego pide el visor a los 6 s de arrancar. Mientras no este la Quest se le dice que la ventana sigue abierta; al llegar, empieza la VR.
+enum { DL_NONE, DL_RUN, DL_OK, DL_CANCEL, DL_HOLD, DL_WAIT };
+#define DL_SHOWN(s) ((s) == DL_RUN || (s) == DL_HOLD || (s) == DL_WAIT)
+static volatile uint32_t dl_ask;
+#else
+enum { DL_NONE, DL_RUN, DL_OK, DL_CANCEL, DL_HOLD };
+#define DL_SHOWN(s) ((s) == DL_RUN || (s) == DL_HOLD)
+#endif
+// v1.37, DL_HOLD: al terminar la VR el juego pide «Conecta PlayStation VR». Esa primera ventana no se ensena: al juego se le dice que sigue abierta, que es
+// donde se quedaba siempre hasta que alguien la cerraba. No se contesta "cancelada": en T2g el juego la volvio a pedir a los 0,15 s, sin fin.
+// Si a los DL_HOLD_US nadie ha cerrado el juego, termina como cancelada y la siguiente ya es la de la consola. Solo una vez por arranque.
+#define DL_HOLD_US 600000000ull
+static bool dl_held;
 static volatile int      dl_ses = DL_NONE;
 static volatile uint64_t dl_open_t;
 static volatile uint32_t dl_count;                 // ventanas fingidas
@@ -62,6 +74,14 @@ static void dl_end(int to, const char *why)
 // Estado actual de la sesion; aqui es donde termina sola.
 static int dl_now(void)
 {
+#ifdef FARPOINT
+    if (__atomic_load_n(&dl_ses, __ATOMIC_SEQ_CST) == DL_WAIT) {
+        uint64_t t = hs.now_us(); int from = DL_WAIT;
+        if (dl_ask == 3 && dl_window(t)) { dl_open_t = t; if (__atomic_compare_exchange_n(&dl_ses, &from, DL_RUN, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) dl_note("VENTANA: visor simulado en marcha; la espera termina"); }
+        else if (dl_ask >= 3 || hs_closed) { if (__atomic_compare_exchange_n(&dl_ses, &from, DL_CANCEL, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) dl_note("VENTANA: no se pudo empezar; termina como CANCELADA"); }
+    }
+#endif
+    if (__atomic_load_n(&dl_ses, __ATOMIC_SEQ_CST) == DL_HOLD && hs_since(hs.now_us(), dl_open_t) >= DL_HOLD_US) { dl_note("VENTANA: 10 minutos sin ensenarla; termina como CANCELADA"); __atomic_store_n(&dl_ses, DL_CANCEL, __ATOMIC_SEQ_CST); }
     if (__atomic_load_n(&dl_ses, __ATOMIC_SEQ_CST) == DL_RUN) {
         uint64_t t = hs.now_us();
         if (!dl_window(t)) dl_end(DL_CANCEL, "VENTANA: vencio el plazo a medias; termina como CANCELADA");
@@ -89,8 +109,41 @@ static void dl_out(int i, uint32_t n, const uint64_t *a, const char *what, uint6
 #define DL_TAG(f) ((f) ? " FINGIDO" : " REAL")
 
 // Abre una sesion fingida, o dice por que no.
+#ifdef AC7
+// v0.6: el jugador entra en el modo VR antes de que el visor simulado haya empezado (AC7_vr3: a los 50 s; faltaba medio minuto y salio la ventana real).
+// Que el juego pida el visor es la mejor senal de que ya se puede empezar: se pide al hilo de observacion y este hilo del juego espera 3 s como mucho.
+#define DL_ASK_US 3000000ull
+#ifndef FARPOINT
+static volatile uint32_t dl_ask;      // 0 nada, 1 pedido, 2 empezando, 3 empezado, 4 no se pudo
+#endif
+static volatile bool dl_can;          // fakeplan.h: esperando en el menu y con la Quest conectada
+#ifdef FARPOINT
+static volatile bool fp_waits;        // fakeplan.h: con spoof=1 y aun sin empezar
+#endif
+static void dl_early(void)
+{
+    uint32_t z = 0; if (!dl_can || hs_fake_ever || !dl_hooked() || !__atomic_compare_exchange_n(&dl_ask, &z, 1, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;
+    dl_note("VENTANA: el juego pide el visor antes de tiempo; se empieza ya"); uint64_t t = hs.now_us();
+    while (dl_ask < 3 && !hs_closed && hs_since(hs.now_us(), t) < DL_ASK_US) hs.sleep_us(2000);
+    uint32_t one = 1; __atomic_compare_exchange_n(&dl_ask, &one, 0, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);      // nadie lo ha cogido: se olvida
+    hs_txt x; x.n = 0; tx_t(&x, hs.now_us()); tx_s(&x, dl_window(hs.now_us()) ? "VENTANA: visor simulado en marcha a los us=" : "VENTANA: NO se pudo empezar a tiempo; sale la de la consola; us="); tx_u(&x, hs_since(hs.now_us(), t)); tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+}
+#endif
 static bool dl_try_open(uint64_t param)
 {
+#ifdef FARPOINT
+    (void)dl_early; uint32_t z0 = 0;
+    if (param && !dl_window(hs.now_us()) && !hs_fake_ever && fp_waits && dl_hooked() && __atomic_compare_exchange_n(&dl_ask, &z0, 1, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+        __atomic_add_fetch(&dl_count, 1, __ATOMIC_SEQ_CST); dl_open_t = hs.now_us(); __atomic_store_n(&dl_ses, DL_WAIT, __ATOMIC_SEQ_CST); dl_note("VENTANA: el juego pide el visor; espera a la Quest sin ensenar nada"); return true;
+    }
+#elif defined AC7
+    if (param && !dl_window(hs.now_us())) dl_early();
+#endif
+#ifdef PARTIDA
+    if (param && !dl_held && hs_fake_ever && !dl_window(hs.now_us()) && dl_hooked()) {
+        dl_held = true; dl_open_t = hs.now_us(); __atomic_store_n(&dl_ses, DL_HOLD, __ATOMIC_SEQ_CST); dl_note("VENTANA: el juego pide conectar el visor al salir; no se ensena"); return true;
+    }
+#endif
     if (!dl_window(hs.now_us())) return false;
     if (!param) return false;                       // que conteste la libreria real
     if (!dl_hooked()) { dl_note("VENTANA: faltan ganchos; NO se finge ninguna funcion"); return false; }
@@ -98,8 +151,8 @@ static bool dl_try_open(uint64_t param)
     uint32_t s = st ? (uint32_t)st(0, 0, 0, 0, 0, 0) : 0;
     if (s != DL_ST_INITIALIZED && s != DL_ST_FINISHED) { dl_note("VENTANA: la libreria real no esta preparada; NO se finge"); return false; }
     uint32_t z = 0;
-    if (dl_count >= DL_MAX_ALL) {
-        if (__atomic_compare_exchange_n(&hs_stopped, &z, 4, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) dl_note("TOPE: el juego ha abierto la ventana 100 veces; se deja de fingir");
+    if (hs_count(&hs_b_dlg, hs.now_us()) > DL_MAX_ALL) {
+        if (__atomic_compare_exchange_n(&hs_stopped, &z, 4, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) dl_note("TOPE: el juego ha abierto la ventana 100 veces en 10 minutos; se deja de fingir");
         hs_fake_stop();
         return false;
     }
@@ -130,7 +183,8 @@ static __attribute__((noinline)) uint64_t dl_hook_open(HS_ARGS)
         hs.emit_now(x.b, x.n);
     }
     uint64_t r; bool f = false;
-    if (dl_now() == DL_RUN) { r = DL_E_INVALID_STATE; f = true; }
+    int s0 = dl_now();
+    if (DL_SHOWN(s0)) { r = DL_E_INVALID_STATE; f = true; }
     else {
         __atomic_store_n(&dl_ses, DL_NONE, __ATOMIC_SEQ_CST);   // la sesion anterior ya habia terminado
         f = dl_try_open(a1);
@@ -146,7 +200,7 @@ static uint64_t dl_status(int i, HS_ARGS)
     __atomic_add_fetch(&hs_inside, 1, __ATOMIC_ACQ_REL);
     uint32_t n = __atomic_add_fetch(&hs_f[i].calls, 1, __ATOMIC_RELAXED);
     int s = dl_now();
-    uint64_t r = s == DL_NONE ? hs_f[i].real(a1, a2, a3, a4, a5, a6) : s == DL_RUN ? DL_ST_RUNNING : DL_ST_FINISHED;
+    uint64_t r = s == DL_NONE ? hs_f[i].real(a1, a2, a3, a4, a5, a6) : DL_SHOWN(s) ? DL_ST_RUNNING : DL_ST_FINISHED;
     // Se consulta en cada fotograma: se escribe en el acto, pero solo si cambia.
     uint32_t sig = (uint32_t)r | (s != DL_NONE ? 0x40000000u : 0);
     if (__atomic_exchange_n(&dl_last[i - DL_UPDATE], sig, __ATOMIC_SEQ_CST) != sig) {
@@ -168,7 +222,7 @@ static __attribute__((noinline)) uint64_t dl_hook_result(HS_ARGS)
     int s = dl_now();
     int32_t res = -1;
     if (s == DL_NONE) r = hs_f[DL_RESULT].real(a1, a2, a3, a4, a5, a6);
-    else if (s == DL_RUN) r = DL_E_NOT_FINISHED;
+    else if (DL_SHOWN(s)) r = DL_E_NOT_FINISHED;
     else if (!a1) r = DL_E_ARG_NULL;
     else { *(uint32_t *)a1 = s == DL_OK ? 0 : 1; r = 0; }   // solo `result`; reserved no se toca
     if ((int32_t)r >= 0 && a1) res = (int32_t)*(const uint32_t *)a1;
@@ -186,6 +240,10 @@ static __attribute__((noinline)) uint64_t dl_hook_close(HS_ARGS)
     int s = dl_now();
     if (s == DL_NONE) r = hs_f[DL_CLOSE].real(a1, a2, a3, a4, a5, a6);
     else if (s == DL_RUN) { dl_end(DL_CANCEL, "VENTANA: la cierra el juego; termina como CANCELADA"); r = 0; }
+#ifdef FARPOINT
+    else if (s == DL_WAIT) { uint32_t one = 1; __atomic_store_n(&dl_ses, DL_CANCEL, __ATOMIC_SEQ_CST); __atomic_compare_exchange_n(&dl_ask, &one, 0, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); r = 0; }
+#endif
+    else if (s == DL_HOLD) { __atomic_store_n(&dl_ses, DL_CANCEL, __ATOMIC_SEQ_CST); r = 0; }
     else r = DL_E_NOT_RUNNING;
     if (n <= HS_SYNC_MAX) dl_out(DL_CLOSE, n, a, "SALE ", r, DL_TAG(s != DL_NONE), -1);
     __atomic_sub_fetch(&hs_inside, 1, __ATOMIC_ACQ_REL);
@@ -208,6 +266,11 @@ static __attribute__((noinline)) uint64_t dl_hook_term(HS_ARGS)
 #define SM_HMD_DIALOG 0x00EBu          // OpenOrbis y shadPS4: libSceHmdSetupDialog
 #define SM_VR_TRACKER 0xED
 #define SM_WAIT_US    1000000ull
+#ifdef FARPOINT
+#define SM_HOLD true      // la ventana puede salir nada mas arrancar: sus ganchos tienen que estar ya
+#else
+#define SM_HOLD hs_fake_ever
+#endif
 static volatile uint32_t hs_req, hs_ack;
 
 static __attribute__((noinline)) uint64_t sm_hook_load(HS_ARGS)
@@ -225,7 +288,7 @@ static __attribute__((noinline)) uint64_t sm_hook_load(HS_ARGS)
         tx_t(&x, hs.now_us()); tx_s(&x, ours ? "SALE  sceSysmoduleLoadModule(0xEB) -> " : "SALE  sceSysmoduleLoadModule(0xED) -> "); tx_x(&x, (uint32_t)r); tx_c(&x, '\n');
         hs.emit_now(x.b, x.n);
         uint64_t t = hs.now_us();
-        if ((int32_t)r >= 0 && hs_fake_ever) {   // tambien vencido el plazo: asi queda anotada la ventana real
+        if ((int32_t)r >= 0 && SM_HOLD) {   // tambien vencido el plazo: asi queda anotada la ventana real
             uint32_t want = __atomic_add_fetch(&hs_req, 1, __ATOMIC_SEQ_CST);
             while ((int32_t)(__atomic_load_n(&hs_ack, __ATOMIC_SEQ_CST) - want) < 0 && !hs_closed && hs.now_us() - t < SM_WAIT_US) hs.sleep_us(1000);
             x.n = 0;

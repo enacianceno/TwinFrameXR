@@ -138,7 +138,7 @@ static bool cam_before(int o, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t *r
         *r = 1; return true;
     case OB_CAM_OPEN:
         if (!in) return false;
-        cam_held++; __atomic_add_fetch(&vr_cams, 1, __ATOMIC_RELAXED);
+        cam_held++; __atomic_add_fetch(&vr_cams, 1, __ATOMIC_RELAXED); if (hs_count(&hs_b_cam, hs.now_us()) > VR_MAX_CAM) __atomic_store_n(&vr_cam_over, 1, __ATOMIC_RELEASE);
         if ((uint32_t)a2 || (uint32_t)a3) { *r = CAM_E_PARAM; return true; }
         __atomic_add_fetch(&cam_refs, 1, __ATOMIC_SEQ_CST); cam_ever = 1; cam_opens++;
         *r = CAM_H; return true;

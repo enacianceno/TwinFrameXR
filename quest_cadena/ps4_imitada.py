@@ -1,12 +1,13 @@
 # TwinFrameXR. Copyright (C) 2026 OneLunchMan. SPDX-License-Identifier: GPL-3.0-only
 """La laptop hace de PS4 para probar la app de la Quest por WiFi sin tocar la consola.
 Suena un acorde suave y un pitido por segundo si la app pide sonido; de los segundos 20 a 30 de cada minuto imita una carga (pantalla plana).
-Uso: python ps4_imitada.py [segundos] [nivel 1-5] [retraso_ms]     (--prueba: comprobacion en el propio PC, sin Quest)
+Uso: python ps4_imitada.py [segundos] [nivel 1-9] [retraso_ms]     (--prueba: comprobacion en el propio PC, sin Quest)
 Antes, una vez: python pruebas/ejecuta.py simulador   (compila lo que necesita)
 Solo contesta a direcciones de la red local que envien la marca correcta. Se cierra solo."""
 import ctypes as C, math, os, socket, struct, sys, time, numpy as np
 from PIL import Image
-AQUI = os.path.dirname(os.path.abspath(__file__)); T = os.environ.get("TFXR_DLL", os.path.join(AQUI, "..", "build", "pruebas")); sys.path.insert(0, os.path.join(AQUI, "..", "pruebas")); W, H, N = 1152, 1296, 768; KEY = 0x5133535032353132
+from concurrent.futures import ThreadPoolExecutor
+AQUI = os.path.dirname(os.path.abspath(__file__)); T = os.environ.get("TFXR_DLL", os.path.join(AQUI, "..", "build", "pruebas")); sys.path.insert(0, os.path.join(AQUI, "..", "pruebas")); W, H, N = 1152, 1296, 768; KEY = 0x5133535032353337
 UV = [0.4186244308948517, 0.3959229588508606, 0.5054596662521362, 0.5, 0.4186244308948517, 0.3959229588508606, 0.4945403039455414, 0.5]
 import escena
 def cubos():                                           # la escena inventada delante; alrededor, rejilla cada 15 grados
@@ -20,11 +21,17 @@ def cubos():                                           # la escena inventada del
             u = np.where(fr, x / zz * k[0] + k[2], -1); v = np.where(fr, -y / zz * k[1] + k[3], -1); ok = ((u - k[2]) * W) ** 2 + ((v - k[3]) * H) ** 2 < (H / 2 - 12) ** 2; ok &= (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
             c[ok] = im[(v[ok] * H).astype(int), (u[ok] * W).astype(int)]; out.append(c)
     return np.ascontiguousarray(np.stack(out))
+NOMBRES = [(2, "L3"), (4, "R3"), (8, "OPTIONS"), (16, "arriba"), (32, "derecha"), (64, "abajo"), (128, "izquierda"), (256, "L2"), (512, "R2"), (1024, "L1"), (2048, "R1"), (4096, "triangulo"), (8192, "circulo"), (16384, "cruz"), (32768, "cuadrado"), (0x100000, "PANEL")]
 class Ps4:
+    vis = None; vib = False; vn = 0
     def __init__(p, cub, nivel):
         p.d = C.CDLL(os.path.join(T, "tx.dll")); p.c = cub; p.n = nivel; p.b = C.create_string_buffer(2048); p.uv = (C.c_float * 8)(*UV)
         p.d.t_draw.argtypes = [C.c_void_p, C.c_uint32, C.c_uint32, C.c_uint32, C.c_uint32, C.c_void_p, C.c_void_p, C.c_uint32, C.c_uint32]
-    def draw(p, q, frame, seq): return p.d.t_draw(p.c.ctypes.data, N, p.n, W, H, p.uv, (C.c_float * 4)(*q), frame, seq)
+        p.d.t_rows.argtypes = [C.c_uint32, C.c_uint32, C.c_void_p, C.c_uint32, C.c_void_p, C.c_void_p]; p.p = ThreadPoolExecutor(4)
+    def draw(p, q, frame, seq):
+        q = (C.c_float * 4)(*q); n = p.d.t_draw(p.c.ctypes.data, N, p.n + (p.n > 5), W, H, p.uv, q, frame, seq)
+        if p.n > 5: list(p.p.map(lambda i: p.d.t_rows(i, 8, p.c.ctypes.data, N, p.uv, q), range(8)))
+        return n
     def pkt(p, i, r=18000, a=20000): n = p.d.t_packet(i, p.b, r, a); return p.b.raw[:n]
 def plana():                                           # pantalla de carga inventada: sin nada del juego
     from PIL import ImageDraw; im = Image.new("RGB", (480, 270), (14, 18, 30)); g = ImageDraw.Draw(im)
@@ -37,18 +44,52 @@ def cabeza(b):
     if len(b) != 80: return None
     m, seq, key, t = struct.unpack_from("<IIQQ", b); q = struct.unpack_from("<4f", b, 24); x = struct.unpack_from("<6I", b, 40)
     return (seq, q, x) if m == 0x31485150 and key == KEY and .98 < sum(v * v for v in q) < 1.02 else None
+def pausa(s=.0003):
+    t = time.perf_counter()
+    while time.perf_counter() - t < s: pass
 def privada(a): p = [int(x) for x in a.split(".")]; return p[0] in (10, 127) or p[:2] == [192, 168] or (p[0] == 172 and 16 <= p[1] < 32)
-def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, di=print):
-    ps = Ps4(cubos(), nivel); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((host, puerto)); s.setblocking(False); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
-    quien = cab = None; ult = fuera = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; car = plana(); son = 0; st = t0; ns = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
-    while (t := time.perf_counter()) - t0 < seg and not para():
+class Salida(socket.socket):                            # si el WiFi de la laptop se llena: espera 20 ms como mucho y sigue, sin pararse
+    def sendto(s, b, a):
+        fin = time.perf_counter() + (.02 if len(b) > 200 else .002)
         while True:
-            try: b, a = s.recvfrom(256)
+            try: return super().sendto(b, a)
+            except BlockingIOError:
+                if time.perf_counter() > fin:
+                    if len(b) > 200: raise
+                    return 0
+                time.sleep(.0005)
+def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, di=print):
+    ps = Ps4(cubos(), nivel); s = Salida(socket.AF_INET, socket.SOCK_DGRAM); s.bind((host, puerto)); s.setblocking(False); s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 20)
+    quien = cab = None; ult = fuera = 0; fr = 0; cola = []; t0 = time.perf_counter(); sig = t0; rep = t0; nh = env = 0; car = plana(); son = 0; st = t0; ns = 0; ulti = (0, []); reen = 0; di("esperando a la Quest en el puerto", puerto, flush=True)
+    pend = []; est = t0; bus = 0; visto = 0; estado = lambda t: struct.pack("<IIQHBBIII", 0x31535150, int(t * 10), KEY, 137, 3, 1, int(3540 + t - t0), 0, 0)      # tiempo jugado: empieza en 59 minutos, el recordatorio de descanso sale al minuto
+    while (t := time.perf_counter()) - t0 < seg and not para():
+        if quien and t > est: est = t + .5; s.sendto(estado(t), quien)
+        while True:
+            try:
+                if pend: b, a = pend.pop(0)
+                else: b, a = s.recvfrom(256)
             except (BlockingIOError, ConnectionResetError): break
+            if len(b) == 24 and b[:4] == b"PQD1" and struct.unpack_from("<Q", b, 8)[0] == KEY and privada(a[0]):
+                bus += 1; s.sendto(estado(t), a)
+                if bus == 1: di(f"{t - t0:5.0f} s  BUSQUEDA: la app pregunta y se le contesta", flush=True)
+                continue
+            if len(b) == 120: pend.append((b[80:], a)); b = b[:80]      # cabeza y mandos juntos
+            if len(b) == 40 and b[:4] == b"PQM1" and a == quien and struct.unpack_from("<Q", b, 8)[0] == KEY:
+                bt = struct.unpack_from("<I", b, 24)[0]; ej = tuple(b[28:34]); fl_ = struct.unpack_from("<H", b, 34)[0]; vis = (fl_ & 1, bt, tuple(v // 64 for v in ej))
+                if vis != ps.vis: ps.vis = vis; di(f"{t - t0:5.0f} s  MANDO: {'Quest' if fl_ & 1 else 'nada'} {' '.join(n for v, n in NOMBRES if bt & v) or '-'}  joysticks y gatillos {ej}", flush=True)
+                vb = (ej[4], ej[5]) if fl_ & 1 else (0, 0)
+                if any(vb) or ps.vib: ps.vn += 1; s.sendto(struct.pack("<IIQBB6x", 0x31565150, ps.vn, KEY, *vb), quien)      # los gatillos hacen vibrar: L2 el motor grande, R2 el pequeno
+                ps.vib = any(vb); continue
+            if len(b) == 80 and b[:4] == b"PQN1" and a == quien:      # paquetes perdidos: se repiten si aun es la misma imagen
+                if struct.unpack_from("<I", b, 16)[0] == ulti[0]:
+                    for i in [i for i in range(len(ulti[1])) if b[24 + i // 8] >> (i & 7) & 1]: d = bytearray(ulti[1][i]); d[96:100] = struct.pack("<I", ps.d.t_seq()); s.sendto(d, quien); reen += 1
+                continue
             h = cabeza(b)
+            if h and a == quien and h[0] <= visto and visto - h[0] < 1000: continue      # la copia
+            if h: visto = h[0]
             if h and privada(a[0]) and (quien in (None, a) or t - ult > .3):
                 if quien != a: di("Quest conectada", flush=True)
-                quien = a; cab = h; ult = t; nh += 1; fl = h[2][0]; lv = fl >> 4 & 7
+                quien = a; cab = h; ult = t; nh += 1; fl = h[2][0]; lv = fl >> 4 & 15
                 if lv and lv != ps.n: ps.n = lv; di(f"{t - t0:5.0f} s  BOTON: nivel {lv}", flush=True)
                 if fl & 1 and t > fuera: fuera = t + 5; cola.clear(); di(f"{t - t0:5.0f} s  BOTON: SALIDA pedida; 5 s sin imagen", flush=True)
         if not (quien and cab[2][0] & 2 and t - ult < 2): st = t
@@ -64,9 +105,9 @@ def sirve(seg, nivel, retraso, puerto=9777, host="0.0.0.0", para=lambda: False, 
         if cola and t >= cola[0][0]:
             _, h, f, ti = cola.pop(0)
             try:
-                for i in range(ps.draw(h[1], f, h[0]) if h else ps.d.t_flat(car.ctypes.data_as(C.c_void_p), f)): b = bytearray(ps.pkt(i)); struct.pack_into('<Q', b, 100, int(ti * 1e6)); s.sendto(b, quien); env += 1
+                for i in range(ps.draw(h[1], f, h[0]) if h else ps.d.t_flat(car.ctypes.data_as(C.c_void_p), f)): b = bytearray(ps.pkt(i)); struct.pack_into('<Q', b, 100, int(ti * 1e6)); ulti = (f, []) if i == 0 else ulti; ulti[1].append(b); s.sendto(b, quien); env += 1; i % 16 == 15 and pausa()
             except BlockingIOError: di(f"{t - t0:5.0f} s  WIFI DE LA LAPTOP ATASCADO: imagen descartada", flush=True)
-        if t - rep > 5 and quien: x = cab[2]; di(f"{t - t0:5.0f} s  cabezas/s {nh / (t - rep):.0f}  imagenes vistas {x[4]}  paquetes recibidos {x[2]} perdidos {x[3]}  retraso medido {x[5] / 1000:.0f} ms", flush=True); rep = t; nh = 0
+        if t - rep > 5 and quien: x = cab[2]; di(f"{t - t0:5.0f} s  cabezas/s {nh / (t - rep):.0f}  imagenes vistas {x[4]}  paquetes recibidos {x[2]} perdidos {x[3]} repetidos {reen}  retraso medido {x[5] / 1000:.0f} ms", flush=True); rep = t; nh = 0
         time.sleep(.0005)
     s.close(); return env
 if __name__ == "__main__":

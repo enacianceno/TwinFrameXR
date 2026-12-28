@@ -28,6 +28,17 @@ class Red:                                             # WiFi: retraso, variacio
         o = []
         while n.q and n.q[0][0] <= t: o.append(heapq.heappop(n.q)[2])
         return o
+MLA = 0; ML_POSE = [True]; ML_N = [1]
+def ml_call(c):                                        # Ace Combat 7: capas de 0xa8 bytes y parte comun
+    global MLA
+    if os.environ.get('TFXR_JUEGO') == 'squadrons': return c.d.h_call(430, c.m.p, c.m.pose, c.f, 0, 0, 0)      # Squadrons entrega una sola imagen
+    MLA = c.d.i_game(0) + 6400 * 8; C.memset(MLA, 0, 4 * 0xa8 + 64); g = c.m.p
+    for k in range(ML_N[0]):
+        b = MLA + k * 0xa8; C.memmove(b, g, 16); C.memmove(b + 0x20, g + 16, 8); C.memmove(b + 0x28, g + 24, 32); U.from_address(b + 0x78).value = 0
+        if k: C.memmove(b, C.string_at(g + 8, 8) * 2, 16)          # la segunda capa, otra cosa: no debe salir
+        if ML_POSE[0]: C.memmove(b + 0x48, c.m.pose, 28)
+    k = MLA + 4 * 0xa8; C.memmove(k, g + 56, 8); C.c_uint32.from_address(k + 8).value = 18000
+    r = c.d.h_call(430, MLA, ML_N[0], k, getattr(c, 'flip', c.f), 0, 0); assert r == 0, hex(r)
 class Chain:
     """Juego a 60 con dos juegos de imagenes; dibuja con la cabeza que pidio; la Quest muestra a 90."""
     def __init__(c, fila=60, extra=0.0, down=None, up=None, hilos=3, win=240, yaw=lambda s: 0.0, quest=True, gpu=12.0):
@@ -72,7 +83,7 @@ class Chain:
         for e in (0, 1): (C.c_uint32 * 8).from_address(c.m.t[e])[:] = c.desc[i][e]
         U.from_address(L).value = 1
         if r == 0: (C.c_float * 7).from_address(c.m.pose)[:] = o[32:35] + o[36:40]; c.pose_of[c.f + 1] = o[36:40]
-        U.from_address(c.m.p + 56).value = L; c.step(.6); d.h_call(430, c.m.p, c.m.pose, c.f, 0, 0, 0); c.f += 1
+        U.from_address(c.m.p + 56).value = L; c.step(.6); ml_call(c); c.f += 1
         c.step(max(.01, (16683 - (c.now() - c.v0) % 16683) / 1000))
     def play(c, sec):
         e = c.now() + sec * 1e6

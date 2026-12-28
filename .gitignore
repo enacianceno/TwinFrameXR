@@ -3,12 +3,14 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/README.en.md
 !/LICENSE
 !/THIRD_PARTY.md
 !/build.ps1
 !/config.ejemplo.env
 !/docs/
 !/psvr_probe/
+
 !/quest_cadena/
 !/scripts/
 !/pruebas/

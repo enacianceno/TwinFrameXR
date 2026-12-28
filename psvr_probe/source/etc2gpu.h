@@ -6,6 +6,7 @@
 typedef unsigned uint32_t; typedef unsigned char uint8_t; typedef unsigned long uint64_t;
 #else
 #include <stdint.h>
+#include <stdbool.h>
 #endif
 #define E2_IN static inline __attribute__((always_inline))
 typedef struct { float r, g, b; } e2_v;
@@ -63,3 +64,25 @@ E2_IN void e2_block(const e2_v *c, uint32_t *w0, uint32_t *w1)
     for (int i = 0; i < 16; i++) { uint32_t t = tb[fl ? (i & 3) >> 1 : i >> 3]; float z = e2_abs(s[i]); lo |= (uint32_t)(s[i] < 0.f) << (16 + i) | (uint32_t)(e2_abs(z - e2_hi(t)) < e2_abs(z - e2_lo(t))) << i; }
     int pl = ep < er; *w0 = e2_swap(pl ? p0 : hi); *w1 = e2_swap(pl ? p1 : lo);
 }
+#ifndef __AMDGCN__
+// Los tres modos que escribe e2_block. o: 16 puntos RGB por filas.
+static __attribute__((unused)) void e2_dec(uint32_t w0, uint32_t w1, uint8_t *o)
+{
+    uint32_t hi = e2_swap(w0), lo = e2_swap(w1); int b[2][3]; int pl[3][3]; bool planar = false;
+    if (!(hi & 2)) for (int k = 0; k < 3; k++) { b[0][k] = (int)(hi >> (28 - 8 * k) & 15) * 17; b[1][k] = (int)(hi >> (24 - 8 * k) & 15) * 17; }
+    else for (int k = 0; k < 3; k++) { int a = (int)(hi >> (27 - 8 * k) & 31), d = (int)(hi >> (24 - 8 * k) & 7), e = a + (d > 3 ? d - 8 : d); if (e < 0 || e > 31) planar = true; b[0][k] = a << 3 | a >> 2; b[1][k] = (e & 31) << 3 | (e & 31) >> 2; }
+    if (planar) {
+        #define S6(v) (int)(((v) << 2 | (v) >> 4) & 255)
+        #define S7(v) (int)(((v) << 1 | (v) >> 6) & 255)
+        uint32_t ro = hi >> 25 & 63, go = (hi >> 24 & 1) << 6 | (hi >> 17 & 63), bo = (hi >> 16 & 1) << 5 | (hi >> 11 & 3) << 3 | (hi >> 7 & 7), rh = (hi >> 2 & 31) << 1 | (hi & 1), gh = lo >> 25, bh = lo >> 19 & 63, rv = lo >> 13 & 63, gv = lo >> 6 & 127, bv = lo & 63;
+        pl[0][0] = S6(ro); pl[0][1] = S7(go); pl[0][2] = S6(bo); pl[1][0] = S6(rh); pl[1][1] = S7(gh); pl[1][2] = S6(bh); pl[2][0] = S6(rv); pl[2][1] = S7(gv); pl[2][2] = S6(bv);
+        #undef S6
+        #undef S7
+    }
+    uint32_t tb[2] = { hi >> 5 & 7, hi >> 2 & 7 }, fl = hi & 1;
+    for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) {
+        uint32_t i = (uint32_t)(x * 4 + y), h = fl ? (uint32_t)y >> 1 : (uint32_t)x >> 1; int m = (int)(lo >> i & 1 ? e2_hi(tb[h]) : e2_lo(tb[h])); if (lo >> (16 + i) & 1) m = -m;
+        for (int k = 0; k < 3; k++) { int v = planar ? (x * (pl[1][k] - pl[0][k]) + y * (pl[2][k] - pl[0][k]) + 4 * pl[0][k] + 2) >> 2 : b[h][k] + m; o[(y * 4 + x) * 3 + k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+    }
+}
+#endif

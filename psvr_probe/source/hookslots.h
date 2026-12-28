@@ -71,11 +71,31 @@ typedef struct {
     int32_t  (*file_close)(int32_t fd);
     int32_t  (*wake)(uint64_t eq, int32_t id);          // sceKernelTriggerUserEvent
     uint64_t (*gpu_mem)(uint32_t n);                    // memoria a cero legible por la GPU; 0 = no hay
+#ifdef AC7
+    uint64_t (*self)(void);                             // hilo que llama, y su nombre (32 letras)
+    void     (*tname)(char *o);
+#endif
 } hs_api;
 
 #ifdef CADENA                       // sonido.h
-#define HS_NFUNC      114
-#define HS_NLIB       9
+#ifdef AC7
+#ifdef FARPOINT
+#define HS_NFUNC      151
+#else
+#define HS_NFUNC      130
+#endif
+#define EC_FIRST      118
+#define ES_FIRST      119
+#ifdef FARPOINT
+#define HS_NLIB       12
+#include "farpoint.h"
+#else
+#define HS_NLIB       11
+#endif
+#else
+#define HS_NFUNC      118
+#define HS_NLIB       10
+#endif
 #else
 #define HS_NFUNC      108
 #define HS_NLIB       8
@@ -117,11 +137,21 @@ typedef struct {
     bool     has_info, faked, held;
 } hs_event;
 
-enum { HS_HMD, HS_SYSMODULE, HS_DIALOG, HS_CAMERA, HS_TRACKER, HS_VIDEO, HS_USER, HS_GNM, HS_AUDIO };
+enum { HS_HMD, HS_SYSMODULE, HS_DIALOG, HS_CAMERA, HS_TRACKER, HS_VIDEO, HS_USER, HS_GNM, HS_AUDIO, HS_PAD, HS_KERNEL,
+#ifdef FARPOINT
+    HS_AUDIO3D
+#endif
+};
 static const char *const hs_libname[HS_NLIB] = { "libSceHmd", "libSceSysmodule", "libSceHmdSetupDialog",
     "libSceCamera", "libSceVrTracker", "libSceVideoOut", "libSceUserService", "libSceGnmDriver",
 #ifdef CADENA
-    "libSceAudioOut",
+    "libSceAudioOut", "libScePad",
+#ifdef AC7
+    "libkernel",
+#ifdef FARPOINT
+    "libSceAudio3d",
+#endif
+#endif
 #endif
 };
 
@@ -174,7 +204,13 @@ static __attribute__((used)) hs_func hs_f[HS_NFUNC] = {
     // Firma igual en AstroQuest hmd_reprojection.cpp y Ghost VR ps4/agent/hmd.c
     { "sceHmdReprojectionInitialize",         -1, 3, 0, 0, 0, 0, 0, HS_HMD },
     { "sceHmdReprojectionSetDisplayBuffers",  -1, 4, 0, 0, 0, 0, 0, HS_HMD },
+#ifdef FARPOINT // farpoint.h
+    { "sceHmdReprojectionStartMultilayer",    -1, 4, 0, 0, 0, 0, 0, HS_HMD },
+#elif defined AC7      // Ace Combat 7 no enlaza Start: entrega por capas. Ocupa el mismo sitio de la tabla.
+    { "sceHmdReprojectionStartMultilayer2",   -1, 4, 0, 0, 0, 0, 0, HS_HMD },
+#else
     { "sceHmdReprojectionStart",              -1, 4, 0, 0, 0, 0, 0, HS_HMD },
+#endif
     { "sceHmdReprojectionStop",               -1, 0, 0, 0, 0, 0, 0, HS_HMD },
     { "sceHmdReprojectionFinalize",           -1, 0, 0, 0, 0, 0, 0, HS_HMD },
     { "sceHmdReprojectionUnsetDisplayBuffers", -1, 0, 0, 0, 0, 0, 0, HS_HMD },
@@ -250,6 +286,28 @@ static __attribute__((used)) hs_func hs_f[HS_NFUNC] = {
     { "sceAudioOutOutputs", -1, 2, 0, 0, 0, 0, 0, HS_AUDIO },
     { "sceAudioOutSetVolume", -1, 3, 0, 0, 0, 0, 0, HS_AUDIO },
     { "sceAudioOutGetPortState", -1, 2, 0, 0, 0, 0, 0, HS_AUDIO },
+    { "scePadOpen", -1, 4, 0, 0, 0, 0, 0, HS_PAD },        // s32 (s32 user, s32 type, s32 index, param*)     OpenOrbis Pad.h; mando_ps4.h
+    { "scePadRead", -1, 3, 0, 0, 0, 0, 0, HS_PAD },        // s32 (s32 handle, OrbisPadData*, s32 count)
+    { "scePadReadState", -1, 2, 0, 0, 0, 0, 0, HS_PAD },   // s32 (s32 handle, OrbisPadData*)
+    { "scePadSetVibration", -1, 2, 0, 0, 0, 0, 0, HS_PAD },
+#ifdef AC7
+    { "sceVideoOutGetEventCount", -1, 1, 0, 0, 0, 0, 0, HS_VIDEO },   // s32 (const suceso*); espera.h
+    // espera.h: solo se miden. Firmas: OpenOrbis libkernel.h y shadPS4 video_out.h. Todas con 6 argumentos enteros o menos.
+    { "sceKernelWaitEqueue", -1, 5, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "sceKernelWaitEventFlag", -1, 5, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "sceKernelWaitSema", -1, 3, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "scePthreadCondWait", -1, 2, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "scePthreadCondTimedwait", -1, 3, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "sceKernelUsleep", -1, 1, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "pthread_cond_wait", -1, 2, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "pthread_cond_timedwait", -1, 3, 0, 0, 0, 0, 0, HS_KERNEL },
+    { "sceVideoOutAddFlipEvent", -1, 3, 0, 0, 0, 0, 0, HS_VIDEO },
+    { "sceVideoOutAddVblankEvent", -1, 3, 0, 0, 0, 0, 0, HS_VIDEO },
+    { "sceVideoOutIsFlipPending", -1, 1, 0, 0, 0, 0, 0, HS_VIDEO },
+#ifdef FARPOINT
+    FO_TABLE
+#endif
+#endif
 #endif
 };
 static hs_api   hs;
@@ -262,7 +320,13 @@ static volatile uint32_t hs_head, hs_tail, hs_dropped;
 static volatile int32_t  hs_inside;     // hilos dentro de un gancho
 static int32_t  hs_mod[HS_NLIB] = { -1, -1, -1, -1, -1, -1, -1, -1,
 #ifdef CADENA
+    -1, -1,
+#ifdef AC7
     -1,
+#ifdef FARPOINT
+    -1,
+#endif
+#endif
 #endif
 };
 static volatile bool hs_closed;              // ya retirados: no volver a instalar
@@ -392,7 +456,17 @@ static void hs_record(int i, uint32_t n, const uint64_t *a, uint64_t ret, const 
 
 // v1.19: ultima llamada y ultimo fallo ENTREGADOS al juego mientras se finge, de las funciones
 // que interesan (hs_track). Empaquetado: (funcion + 1) << 32 | respuesta. 0 = ninguno.
-#define HS_MAX_REOPEN 40              // v1.22: 40 en total (antes 20 en 30 s)
+// Los topes contra un juego que entra en bucle cuentan lo ocurrido en 10 minutos, no en toda la sesion: asi no cortan una partida larga (v1.37).
+#define HS_BURST_US 600000000ull
+typedef struct { volatile uint64_t from; volatile uint32_t n; } hs_burst;
+static uint32_t hs_count(hs_burst *b, uint64_t t)      // apunta uno y devuelve cuantos van en la ventana actual
+{
+    uint64_t f = __atomic_load_n(&b->from, __ATOMIC_ACQUIRE);
+    if ((!f || t > f + HS_BURST_US) && __atomic_compare_exchange_n(&b->from, &f, t, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) __atomic_store_n(&b->n, 0, __ATOMIC_SEQ_CST);
+    return __atomic_add_fetch(&b->n, 1, __ATOMIC_SEQ_CST);
+}
+static hs_burst hs_b_open, hs_b_cam, hs_b_dlg;
+#define HS_MAX_REOPEN 40              // v1.22: 40 en total; v1.37: 40 en 10 minutos
 static volatile uint64_t hs_last_call, hs_last_fail, hs_before_close, hs_stop_fail, hs_stop_close;
 static volatile uint32_t hs_nfail[HS_NFUNC], hs_failcode[HS_NFUNC], hs_nafter[HS_NFUNC];
 static volatile uint32_t hs_stopped;      // se dejo de fingir: 1 reaperturas, 2 camara, 3 objetivo logrado, 4 ventanas
@@ -491,7 +565,8 @@ static bool hs_faking(void)
 static __attribute__((noinline)) uint64_t hs_hook_2(HS_ARGS)
 {
     bool in = hs_faking();
-    uint32_t k = in ? __atomic_add_fetch(&hs_open_faking, 1, __ATOMIC_SEQ_CST) : 0;
+    if (in) __atomic_add_fetch(&hs_open_faking, 1, __ATOMIC_SEQ_CST);
+    uint32_t k = in ? hs_count(&hs_b_open, hs.now_us()) : 0;
     uint32_t no = 0;
     if (k > HS_MAX_REOPEN + 1 && __atomic_compare_exchange_n(&hs_stopped, &no, 1, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
         hs_stop_fail = hs_last_fail; hs_stop_close = hs_before_close;
@@ -562,22 +637,56 @@ static bool hs_can_write(uint64_t p, uint32_t n)
 #include "medida.h"
 #include "cadena.h"
 #include "camhead.h"
+#ifdef AC7
+#include "espera.h"
+#include "cargando.h"
+#endif
 #include "observe.h"
+#ifdef FARPOINT
+#include "farpoint_ganchos.h"
+#else
+#define FO_HOOKS
+#define FO_N 0
+#endif
 #include "dialog.h"
 #include "transparent.h"
 #include "gnmtap.h"
 #include "gpujob.h"
 #ifdef CADENA
 #include "sonido.h"
+#ifdef FARPOINT
+#include "farpoint_sonido.h"
+#endif
+#include "gpulec.h"
+#include "mando_ps4.h"
 #else
+#define PM_HOOKS
+static bool pm_take(const cad_pad_pkt *p, uint32_t ip, uint64_t t) { (void)p; (void)ip; (void)t; return false; }
+static void gl_turn(uint64_t t) { (void)t; }
+static __attribute__((unused)) uint32_t gl_gate(uint32_t l, uint64_t a, uint64_t b, uint32_t pitch, uint32_t w, uint32_t h, uint32_t w3) { (void)a; (void)b; (void)pitch; (void)w; (void)h; (void)w3; return l; }
+static __attribute__((unused)) void gl_note(uint64_t t) { (void)t; }
+static bool gl_start(cad_slot *s, uint64_t t, uint64_t a, uint64_t b, uint32_t w3) { (void)s; (void)t; (void)a; (void)b; (void)w3; return false; }
+static bool gl_work(void) { return false; }
+static bool gl_ready(void) { return false; }
+static void gl_summary(void) { }
+static __attribute__((unused)) void gl_tick(uint64_t t) { (void)t; }
+#define PM_N 0
+static void pm_summary(void) { }
 #define SN_HOOKS
 #define SN_N 0
 static void sn_summary(void) { }
 #endif
+#ifdef AC7
+#define EC_HOOKS , ec_hook ES_HOOKS
+#define EC_N (1 + ES_N)
+#else
+#define EC_HOOKS
+#define EC_N 0
+#endif
 static const hs_fn hs_hooks[HS_NFUNC] = { hs_hook_0, hs_hook_1, hs_hook_2, hs_hook_info, hs_hook_4, sm_hook_load,
     hs_hook_6, dl_hook_open, dl_hook_update, dl_hook_getstatus, dl_hook_result, dl_hook_close, dl_hook_term,
-    OB_HOOKS, TR_HOOKS, GN_HOOKS SN_HOOKS };
-_Static_assert(OB_FIRST + OB_N == TR_FIRST && TR_FIRST + TR_N == GN_FIRST && GN_FIRST + GN_N + SN_N == HS_NFUNC, "tabla");
+    OB_HOOKS, TR_HOOKS, GN_HOOKS SN_HOOKS PM_HOOKS EC_HOOKS FO_HOOKS };
+_Static_assert(OB_FIRST + OB_N == TR_FIRST && TR_FIRST + TR_N == GN_FIRST && GN_FIRST + GN_N + SN_N + PM_N + EC_N + FO_N == HS_NFUNC, "tabla");
 
 // --- lado del hilo de observacion --------------------------------------------
 // Cambia un puntero con CAS. 0 = hecho; 1 = ya no valia `from`; <0 = error.
@@ -743,6 +852,9 @@ static void hs_remove(bool force)
         if (!hs_slots[k].active) continue;
         int i = hs_slots[k].fn;
         if (keep && hs_f[i].lib == HS_DIALOG) { kept++; continue; }
+#ifdef FARPOINT
+        if (!force && hs_fake_ever && i == FO_FIRST + FO_OVER) { vr++; continue; }      // tampoco esta puede llegar a la consola
+#endif
         if (!force && hs_fake_ever && ob_keep(i)) { vr++; continue; }   // el modo VR sigue retenido hasta cerrar el juego
         // Si la libreria ya no esta, su direccion no vale: no se escribe nada.
         if (hs_mod[hs_f[i].lib] >= 0 && hs_swap(hs_slots[k].addr, (uint64_t)hs_hooks[i], (uint64_t)hs_f[i].real) == 0) ok++; else other++;
@@ -792,6 +904,9 @@ static void hs_summary(void)
     mw_s(" criterio_T2i="); mw_s(!hs_fake_ever ? "SIN_FINGIR" : !hs_byh_fakes ? "NO_VALIDA" : hs_stage ? "EXITO" : "AVANCE_PARCIAL"); mw_c('\n');
     et_summary();
     md_summary();
+#ifdef FARPOINT
+    fo_summary();
+#endif
     gn_summary();
     vr_summary();
     mw_s("    busquedas="); mw_u(hs_scans); mw_s(" MB_leidos="); mw_u(hs_scan_bytes >> 20);

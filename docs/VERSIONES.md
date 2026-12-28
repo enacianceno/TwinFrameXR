@@ -1,6 +1,6 @@
 # Versiones probadas
 
-Cada etiqueta de este repositorio guarda el código de una versión con la que se jugó una misión de verdad en una PS4 Slim (14.00, GoldHEN) y una Quest 3S. Las medidas salen de una sola partida por versión y en misiones distintas: sirven de orientación, no de comparación exacta.
+Cada etiqueta de la v1.27 a la v1.30 guarda el código de una versión con la que se jugó una misión de verdad en una PS4 Slim (14.00, GoldHEN) y una Quest 3S. Las medidas salen de una sola partida por versión y en misiones distintas: sirven de orientación, no de comparación exacta.
 
 ## v1.27 (prueba T4a, 25-12-2026)
 
@@ -31,12 +31,36 @@ Primera partida entera por WiFi.
 - 8 min 35 s de misión, 27,6 imágenes por segundo y 102 ms de retraso normal (117 ms en el peor 5 %). Paquetes perdidos: 0,19 %.
 - El juego siguió por debajo de 60 fotogramas por segundo en el nivel 5: unos 56,2, con un tramo de 30 segundos a unos 50.
 
+## v1.0 (28-12-2026)
+
+Primera versión con descarga. Lleva el plugin 1.38 para Squadrons, el 0.12 para Ace Combat 7 y la app 1.41. Reúne lo hecho desde la v1.30:
+
+- **Imagen:** la comprime la GPU de la PS4 y llega con más nitidez. La nitidez se elige sola o desde el menú.
+- **Mandos de la Quest**, con vibración. El DualShock 4 sigue funcionando.
+- **Menú en la Quest** para centrar la vista, elegir la nitidez y el sonido, probar los mandos y salir de la VR.
+- **Sin límite de tiempo** en VR.
+- La app **busca sola la PS4**.
+- **Seguro:** si el juego se corta en plena VR, la siguiente vez arranca sin ella y se reactiva desde la Quest.
+- **Movimiento de la cabeza** en la cabina, además del giro.
+- **Malla** al acercarte al borde del área, o un círculo si juegas sentado.
+- **Ace Combat 7:** misma imagen y mandos, sus menús y textos, y sonido. El juego corre a 60 imágenes por segundo en vez de a 30, y responde antes.
+
+| Medida (28-12-2026, una partida de cada uno) | Squadrons | Ace Combat 7 |
+|---|---|---|
+| Duración | 35 min | 24 min |
+| Imágenes por segundo en la Quest | unas 29,5 | unas 30 |
+| Retraso | 104 ms | unos 105 ms (131 ms antes de los 60) |
+| Paquetes perdidos | 0,7 % | 3,8 % |
+
+En los primeros 10 minutos de la partida de Squadrons la imagen fue más lenta, entre 15 y 29 por segundo. No se conoce la causa.
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
 
 - **App:** todo el contenido del paquete es idéntico, byte a byte, al que se instaló. Cambia la firma.
 - **Plugin:** el `.prx` es idéntico, byte a byte, al que se usó en T4d.
+- **v1.0:** los dos plugins son idénticos, byte a byte, a los compilados para la consola. La app tiene el mismo contenido que la instalada; cambia la firma.
 
 Lo que sí se cambió, sin efecto en los compilados:
 

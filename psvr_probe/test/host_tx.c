@@ -4,6 +4,7 @@
 void *memcpy(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }
 void *memset(void *d, int c, size_t n) { char *a = d; while (n--) *a++ = (char)c; return d; }
 #include "cadcomun.h"
+#include "etc2gpu.h"
 int _fltused;
 #define X __declspec(dllexport)
 static cad_geo g; static cad_img_pkt h; static uint64_t blk[CAD_MAXBLK]; static uint32_t sent;
@@ -14,12 +15,33 @@ static void look(const uint8_t *cube, uint32_t N, const float *d, uint8_t *o)   
     int x = (int)((u * .5f + .5f) * (float)N), y = (int)((v * .5f + .5f) * (float)N); if (x < 0) x = 0; if (y < 0) y = 0; if (x >= (int)N) x = (int)N - 1; if (y >= (int)N) y = (int)N - 1;
     const uint8_t *p = cube + (((uint32_t)(m * 2 + (d[m] < 0)) * N + (uint32_t)y) * N + (uint32_t)x) * 3; o[0] = p[0]; o[1] = p[1]; o[2] = p[2];
 }
+// Niveles de la GPU: filas id, id + de, ...
+static void t_part(uint32_t id, uint32_t de, const uint8_t *cubes, uint32_t N, const float *uv, const float *R)
+{
+    for (uint32_t i = id; i < g.nrows; i += de) {
+        const cad_row *r = &g.row[i]; const float *k = uv + r->eye * 4, *a = g.rc[r->eye][r->zone]; const cad_zone *z = &g.z[r->zone];
+        for (uint32_t b = 0; b < r->n; b++) {
+            e2_v c[16]; uint32_t w[2];
+            for (uint32_t j = 0; j < 16; j++) {
+                float x = a[0] + ((float)((r->b0 + b) * 4 + (j >> 2)) + .5f) / (float)z->nx * a[2], y = a[1] + ((float)(r->y * 4 + (j & 3)) + .5f) / (float)z->ny * a[3]; uint8_t p[3];
+                float v[3] = { (x - k[2]) / k[0], -(y - k[3]) / k[1], -1.f }, d[3]; for (int q = 0; q < 3; q++) d[q] = R[q * 3] * v[0] + R[q * 3 + 1] * v[1] + R[q * 3 + 2] * v[2];
+                look(cubes + (r->eye ? N * N * 18 : 0), N, d, p); c[j] = e2_mk(p[0], p[1], p[2]);
+            }
+            e2_block(c, &w[0], &w[1]); blk[r->base + b] = w[0] | (uint64_t)w[1] << 32;
+        }
+    }
+}
+X void t_rows(uint32_t id, uint32_t de, const uint8_t *cubes, uint32_t N, const float *uv, const float *q)
+{
+    float R[9] = { 1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] - q[2] * q[3]), 2 * (q[0] * q[2] + q[1] * q[3]), 2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[0] * q[0] + q[2] * q[2]), 2 * (q[1] * q[2] - q[0] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3]), 2 * (q[1] * q[2] + q[0] * q[3]), 1 - 2 * (q[0] * q[0] + q[1] * q[1]) };
+    t_part(id, de, cubes, N, uv, R);
+}
 // Dibuja y comprime los dos ojos vistos con el giro q. Devuelve cuantos paquetes salen.
 X uint32_t t_draw(const uint8_t *cubes, uint32_t N, uint32_t level, uint32_t w, uint32_t hh, const float *uv, const float *q, uint32_t frame, uint32_t headseq)
 {
     if (!cad_make(&g, level, w, hh, uv)) return 0;
     float R[9] = { 1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] - q[2] * q[3]), 2 * (q[0] * q[2] + q[1] * q[3]), 2 * (q[0] * q[1] + q[2] * q[3]), 1 - 2 * (q[0] * q[0] + q[2] * q[2]), 2 * (q[1] * q[2] - q[0] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3]), 2 * (q[1] * q[2] + q[0] * q[3]), 1 - 2 * (q[0] * q[0] + q[1] * q[1]) };
-    for (uint32_t i = 0; i < g.nrows; i++) {
+    if (level < CAD_GPU) for (uint32_t i = 0; i < g.nrows; i++) {
         const cad_row *r = &g.row[i]; const cad_zone *z = &g.z[r->zone]; const float *k = uv + r->eye * 4;
         for (uint32_t b = 0; b < r->n; b++) {
             uint8_t p[48];
@@ -49,6 +71,7 @@ X uint32_t t_flat(const uint8_t *img, uint32_t frame)
 }
 X uint32_t t_packet(uint32_t i, uint8_t *o, uint32_t read_us, uint32_t age_us)
 {
-    uint32_t f = i * CAD_BLKS, k = g.nblk - f < CAD_BLKS ? g.nblk - f : CAD_BLKS; h.idx = (uint16_t)i; h.first = f; h.blocks = (uint16_t)k; h.sent = ++sent; h.read_us = read_us; h.age_us = age_us;
+    uint32_t f = i * CAD_BLKS, k = cad_in(&g, i); h.idx = (uint16_t)i; h.first = f; h.blocks = (uint16_t)k; h.sent = ++sent; h.read_us = read_us; h.age_us = age_us;
     memcpy(o, &h, sizeof h); memcpy(o + sizeof h, blk + f, k * 8); return (uint32_t)sizeof h + k * 8;
 }
+X uint32_t t_seq(void) { return ++sent; }

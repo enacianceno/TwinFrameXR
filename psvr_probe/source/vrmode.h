@@ -26,7 +26,7 @@
 #define VR_IDLE_US 500000ull      // sin fotograma nuevo: la muestra la toma el hilo de observacion
 #define VR_STUCK_US 2000000ull    // salida: sin fotogramas durante este tiempo
 #define VR_WAKES   600            // salida: avisos de desbloqueo como mucho (10 s a 60/s)
-#define VR_MAX_CAM 5000           // aperturas de camara mientras se finge
+#define VR_MAX_CAM 5000           // aperturas de camara en 10 minutos mientras se finge
 #ifndef VR_ADDR
 #define VR_ADDR(x) (x)
 #endif
@@ -43,7 +43,7 @@ typedef struct { uint32_t nonzero, distinct, hash; char map[17]; int32_t prot; i
 static volatile int32_t  vr_port = -1;            // puerto al que se le "acepto" el modo VR
 static volatile uint32_t vr_code;                 // 0x0d = 119,88 Hz, 0x23 = 89,91 Hz
 static volatile uint32_t vr_held, vr_accepted, vr_refused, vr_others, vr_leaves, vr_res_fakes;
-static volatile uint32_t vr_starts, vr_starts2d, vr_bad_param, vr_nosync, vr_released, vr_lost, vr_cams;
+static volatile uint32_t vr_starts, vr_starts2d, vr_bad_param, vr_nosync, vr_released, vr_lost, vr_cams, vr_cam_over;
 static volatile uint32_t vr_live;                 // 1 = el juego entrega fotogramas o ha preparado la reproyeccion
 static volatile uint64_t vr_last_start, vr_eq, vr_ok_at;
 static volatile int32_t  vr_ev_id;
@@ -70,7 +70,7 @@ enum { OB_CAM_OPEN = 1 };
 static const char *et_name(void);                 // medida.h
 static uint32_t gj_avoid; static void gj_frame(uint64_t t); static void gj_tick(uint64_t t); static void gj_summary(void);   // gpujob.h
 static bool cad_is_flat(bool two, const vr_tex *a); static void cad_flat_frame(uint64_t t, uint32_t n, const vr_tex *a, uint32_t w3); static bool cad_flat_on(void);
-static void cad_frame(uint64_t t, uint32_t n, bool big, const vr_tex *a, const vr_tex *b, const float *uv, const float *pose, uint32_t w3); static void cad_tick(uint64_t t); static void cad_forget(void); static bool cad_gone(uint64_t t);   // cadena.h
+static void cad_frame(uint64_t t, uint32_t n, bool big, const vr_tex *a, const vr_tex *b, const float *uv, const float *pose, uint32_t w3); static void cad_tick(uint64_t t); static void cad_forget(void); static bool cad_gone(uint64_t t); static uint64_t cad_lab;   // cadena.h
 static volatile uint32_t cad_exit_n;
 static void md_frame(uint64_t t, bool big, uint32_t n, uint64_t label, const vr_tex *a, const vr_tex *b);
 static void md_quit(void);
@@ -490,6 +490,7 @@ static uint64_t vr_start(bool two, uint64_t p, uint64_t pose, uint64_t flip)
       bool flat = cad_is_flat(two, &a); uint32_t all = vr_starts + vr_starts2d;
       if (cad_flat_on() && !flat) md_quit();                 // se acabo la carga: nadie sigue leyendo esa imagen
       if (!flat || !cad_flat_on()) md_frame(t, big, n, label, &a, &b);
+      cad_lab = label;
       if (flat) cad_flat_frame(t, all, &a, ((const uint32_t *)tl)[3]);
       else cad_frame(t, all, big && two, &a, &b, (const float *)(p + 24), two && vr_can(pose, 28, VR_RD, NULL) ? (const float *)pose : NULL, ((const uint32_t *)tl)[3]);
 #else
@@ -591,7 +592,7 @@ static void vr_tick(void)
     md_tick(t);
     cad_tick(t);
     if (hs_faking()) {
-        uint32_t why = md_done(t) ? 3 : vr_cams > VR_MAX_CAM ? 2 : cad_exit_n >= 3 ? 5 : cad_gone(t) ? 6 : 0, z = 0;
+        uint32_t why = md_done(t) ? 3 : vr_cam_over ? 2 : cad_exit_n >= 3 ? 5 : cad_gone(t) ? 6 : 0, z = 0;
         if (why && __atomic_compare_exchange_n(&hs_stopped, &z, why, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
             hs_fake_stop();
             hs_txt x; x.n = 0; tx_t(&x, t);

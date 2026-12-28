@@ -2,7 +2,7 @@
 """Ejecuta en el PC el codigo gfx7 que genera scripts/gcn.py (su version en texto), con todos los hilos a la vez. Una instruccion desconocida es un error."""
 import re, numpy as np
 np.seterr(all="ignore"); F, U32, I32 = np.float32, np.uint32, np.int32
-def run(path, sg, gx, gy, tx, ty, tex, store):
+def run(path, sg, gx, gy, tx, ty, tex, store, desc=False):
     """sg: 16 palabras de usuario. tex(s, t) -> RGBA 0..1. store(direccion, a, b, mascara)."""
     N = len(gx); S = {i: np.full(N, v, U32) for i, v in enumerate(sg)}; S[16] = gx.astype(U32); S[17] = gy.astype(U32); V = {0: tx.astype(U32), 1: ty.astype(U32)}; M = {"exec": np.ones(N, bool)}; cnt = {}
     L = [l.split(";")[0].strip() for l in open(path)]; L = [l for l in L if l]; L = L[L.index("nucleo:") + 1:]; lab = {l[:-1]: i for i, l in enumerate(L) if l.endswith(":")}
@@ -34,17 +34,21 @@ def run(path, sg, gx, gy, tx, ty, tex, store):
         if q == "s_waitcnt": continue
         if q == "s_cbranch_execz": pc = lab[A[0]] if not M["exec"].any() else pc; continue
         if q in ("s_cbranch_execnz", "s_branch") : raise ValueError(l)
+        if q == "s_cmp_eq_u32": M["scc"] = raw(A[0]) == raw(A[1]); continue
+        if q == "s_cselect_b64": setm(A[0], np.where(M["scc"], mask(A[1]), mask(A[2]))); continue
+        if q == "s_movk_i32": S[int(A[0][1:])] = np.full(N, int(A[1], 0) & 0xffffffff, U32); continue
         if q.startswith("s_") and q.endswith("b64"):
             if q == "s_mov_b64": setm(A[0], mask(A[1])); continue
             if "saveexec" in q: e = M["exec"]; m = mask(A[1]); setm(A[0], e.copy()); M["exec"] = {"s_and_saveexec_b64": m & e, "s_andn2_saveexec_b64": m & ~e, "s_or_saveexec_b64": m | e}[q]; continue
             a, b = mask(A[1]), mask(A[2]); setm(A[0], {"s_and_b64": a & b, "s_or_b64": a | b, "s_xor_b64": a ^ b, "s_andn2_b64": a & ~b}[q]); continue
         if q.startswith("s_"):
-            a = raw(A[1]); b = raw(A[2]) if len(A) > 2 else None; S[int(A[0][1:])] = {"s_mov_b32": lambda: a.copy(), "s_lshl_b32": lambda: a << (b & 31), "s_lshr_b32": lambda: a >> (b & 31), "s_and_b32": lambda: a & b, "s_or_b32": lambda: a | b, "s_add_i32": lambda: a + b, "s_mul_i32": lambda: a * b}[q](); continue
+            a = raw(A[1]); b = raw(A[2]) if len(A) > 2 else None; S[int(A[0][1:])] = {"s_mov_b32": lambda: a.copy(), "s_lshl_b32": lambda: a << (b & 31), "s_lshr_b32": lambda: a >> (b & 31), "s_and_b32": lambda: a & b, "s_or_b32": lambda: a | b, "s_add_i32": lambda: a + b, "s_mul_i32": lambda: a * b, "s_bfe_u32": lambda: (a >> (b & 31)) & ((np.uint32(1) << (b >> 16 & 127)) - np.uint32(1))}[q](); continue
         if (m := re.fullmatch(r"v_cmp_(n?)(gt|lt|ge|le|eq|ne|lg)_(f32|i32|u32)", q)):
             a, b = (f(A[1]), f(A[2])) if m[3] == "f32" else (raw(A[1]), raw(A[2])); a, b = (a.view(I32), b.view(I32)) if m[3] == "i32" else (a, b); r = CMP[m[2]](a, b); setm(A[0], (~r if m[1] else r) & M["exec"]); continue
         if q == "image_sample_lz":
-            m = re.match(r"v\[(\d+):(\d+)\], v\[(\d+):(\d+)\], s\[0:7\], s\[8:11\] dmask:0x7$", rest); c = tex(fl(V[int(m[3])]), fl(V[int(m[4])]))
-            for i in range(3): setv("v%d" % (int(m[1]) + i), c[:, i].astype(F).view(U32))
+            m = re.match(r"v\[(\d+):(\d+)\], v\[(\d+):(\d+)\], s\[(\d+):\d+\], s\[(\d+):\d+\] dmask:0x([7f])$", rest); T = [S[int(m[5]) + i][0] for i in range(8)]; P = [S[int(m[6]) + i][0] for i in range(4)]
+            c = tex(fl(V[int(m[3])]), fl(V[int(m[4])]), T, P) if desc else tex(fl(V[int(m[3])]), fl(V[int(m[4])]))
+            for i in range(3 if m[7] == "7" else 4): setv("v%d" % (int(m[1]) + i), c[:, i].astype(F).view(U32))
             continue
         if q == "buffer_store_dwordx2":
             m = re.match(r"v\[(\d+):\d+\], v\[(\d+):(\d+)\], s\[(\d+):(\d+)\], 0 addr64$", rest); b = int(m[4]); assert (S[b + 1] < 65536).all() and (S[b + 2] == 0).all() and (S[b + 3] == 0xf000).all(), "descriptor"

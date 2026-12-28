@@ -24,10 +24,10 @@ static uint64_t md_tsc(void) { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a)
 #define MD_N       8
 #define MD_BLK_US  4000000ull
 #define MD_NAME    "T2m"
-#elif defined PARTIDA                 // v1.27: una partida entera. 40 tramos seguidos de 90 s: 60 minutos como mucho
+#elif defined PARTIDA                 // v1.37: tramos seguidos de 6 minutos, sin final: tras el 40 se vuelve al 1 (hasta la v1.36, 40 de 90 s y se acababa la VR a la hora)
 #define MD_N       40
 #ifndef MD_BLK_US
-#define MD_BLK_US  90000000ull
+#define MD_BLK_US  360000000ull
 #endif
 #define MD_NAME    "T4d"
 #elif defined CADENA
@@ -37,9 +37,12 @@ static uint64_t md_tsc(void) { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a)
 #else
 #define MD_N       24
 #define MD_BLK_US  2000000ull
-#define MD_NAME    "T2n"
+#define MD_NAME    "T2o"
+#define MD_LEAD_US 10000000ull       // aqui va la subida de tamanos (gpujob.h)
 #endif
+#ifndef MD_LEAD_US
 #define MD_LEAD_US 4000000ull        // al entrar: no cuenta; se miran las ordenes del juego
+#endif
 #define MD_TURN_US 2000000ull        // lo que dura un giro
 #define MD_GAP_US  2500000ull        // pausa con giro
 #ifdef MD_T2M
@@ -62,7 +65,7 @@ static const md_blk md_plan[MD_N] = { MD_L(0), MD_L(1), MD_L(2), MD_L(3), MD_L(0
 #define MD_OFF(l) { 0, 1, l, 0 }
 #define MD_ON(l)  { 0, 1, l, l }
 #define MD_GROUP(l) MD_OFF(l), MD_ON(l), MD_ON(l), MD_OFF(l), MD_ON(l), MD_OFF(l), MD_OFF(l), MD_ON(l)
-static const md_blk md_plan[MD_N] = { MD_GROUP(1), MD_GROUP(2), MD_GROUP(3) };
+static const md_blk md_plan[MD_N] = { MD_GROUP(2), MD_GROUP(3), MD_GROUP(4) };
 #endif
 
 enum { MD_IN_LEAD = MD_N, MD_IN_GAP, MD_IN_END, MD_STATS };
@@ -79,7 +82,7 @@ static int md_where(uint64_t v)      // v: microsegundos desde el primer fotogra
 {
     if (v < MD_LEAD_US) return MD_IN_LEAD;
 #ifdef PARTIDA
-    return v < md_start(MD_N) ? (int)((v - MD_LEAD_US) / MD_BLK_US) : MD_IN_END;
+    return (int)((v - MD_LEAD_US) / MD_BLK_US % MD_N);
 #endif
     for (int i = 0; i < MD_N; i++) { uint64_t s = md_start(i); if (v < s) return MD_IN_GAP; if (v < s + MD_BLK_US) return i; }
     return MD_IN_END;
@@ -168,7 +171,7 @@ static uint64_t md_ns(uint64_t ticks)            // sin depender de la frecuenci
 #define MD_PTS 12
 static uint64_t md_lab[4], md_img[8], md_seen_img[8][MD_PTS], md_seen_lab[4];
 static uint32_t md_img_bytes[8];
-static void sn_summary(void); static volatile uint32_t cad_flat_go;                            // lo mismo, para la pantalla plana de las cargas (cadena.h)
+static void sn_summary(void); static void pm_summary(void); static volatile uint32_t cad_flat_go;                            // lo mismo, para la pantalla plana de las cargas (cadena.h)
 static volatile uint32_t md_nlab, md_nimg, md_busy, md_go;       // md_go: se puede leer esa memoria
 static volatile uint32_t md_polls;
 static uint64_t md_pt(int i, int j) { return md_img[i] + ((((uint64_t)(j * 2 + 1) * (md_img_bytes[i] / (MD_PTS * 2)) + 64ull * (uint32_t)(j * 7)) % (md_img_bytes[i] - 8)) & ~7ull); }   // nunca fuera de la imagen
@@ -254,7 +257,11 @@ _Static_assert(sizeof(md_hdr) == 512, "md_hdr");
 enum { MDF_NONE, MDF_OPEN, MDF_WRITE, MDF_OK, MDF_BAD };
 static uint32_t md_file, md_blk_now = MD_STATS, md_written, md_err;
 static int32_t md_fd = -1;
+#ifdef PARTIDA
+static bool md_done(uint64_t t) { (void)t; return false; }      // la partida no tiene duracion
+#else
 static bool md_done(uint64_t t) { return vr_real_first && hs_since(t, vr_real_first) >= md_start(MD_N); }
+#endif
 static void md_say(uint64_t t, const char *s, int k)
 {
     hs_txt x; x.n = 0; tx_t(&x, t); tx_s(&x, "MARCA ======== "); tx_s(&x, s);
@@ -337,6 +344,6 @@ static void md_summary(void)
     }
     mw_s("    medida: sucesos="); mw_u(md_head); mw_s(" perdidos="); mw_u(md_ev_lost); mw_s(" vueltas_de_vigilancia="); mw_u(md_polls); mw_s(" etiquetas="); mw_u(md_nlab); mw_s(" imagenes="); mw_u(md_nimg);
     mw_s(" lineas_omitidas="); mw_u(md_skipped); mw_s(" texto_perdido="); mw_u(md_ram_lost); mw_s(" archivo="); mw_s(md_file == MDF_OK ? "SI" : md_file == MDF_BAD ? "ERROR" : md_writing() ? "ESCRIBIENDO" : "NO"); mw_c('\n');
-    gj_summary(); cad_summary(); sn_summary();
+    gj_summary(); cad_summary(); sn_summary(); pm_summary();
     mw_s("    " MD_NAME "="); mw_s(!hs_fake_ever ? "SIN_FINGIR" : !vr_real_first ? "SIN_TEXTURAS_REALES" : full == MD_N && md_file == MDF_OK ? "EXITO" : full == MD_N ? "TRAMOS_SIN_ARCHIVO" : "INCOMPLETA"); mw_c('\n');
 }

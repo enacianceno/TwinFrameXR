@@ -58,7 +58,13 @@ static const ob_kind ob_k[OB_N] = {
     { "iipp", 2, 4 },        // sceVideoOutConfigureOutputMode_: "salida" = 16 bytes del modo pedido (entrada)
     { "pip", -1, 0 },         // sceHmdReprojectionInitialize
     { "iiip", -1, 0 },        // sceHmdReprojectionSetDisplayBuffers
+#ifdef FARPOINT
+    { "pipp", -1, 0 },        // sceHmdReprojectionStartMultilayer(capas, cuantas, comun, postura, flip, opcion)
+#elif defined AC7
+    { "pipn", -1, 0 },        // sceHmdReprojectionStartMultilayer2(capas, cuantas, comun, flip, opcion)
+#else
     { "ppnp", -1, 0 },        // sceHmdReprojectionStart
+#endif
     { "", -1, 0 },            // sceHmdReprojectionStop
     { "", -1, 0 },            // sceHmdReprojectionFinalize
     { "", -1, 0 },            // sceHmdReprojectionUnsetDisplayBuffers
@@ -120,12 +126,22 @@ static volatile uint32_t ob_cam_gaps, ob_cam_last; // huecos distintos en los qu
 #define OB_E_CLOSE_LIKE (OB_BIT(13) | OB_BIT(14))
 #define OB_BUSY  (OB_BIT(0) | OB_BIT(21) | OB_BIT(23) | OB_BIT(60) | OB_BIT(61) | OB_BIT(62) | OB_BIT(63))   // de cada fotograma o ajenas: sin escritura previa
 static volatile uint32_t ob_before[OB_N];
-enum { OB_RES = 19, OB_MODE = 27, OB_REPINIT = 28, OB_START = 30, OB_STOP = 31, OB_FINAL = 32, OB_EVSET = 34, OB_EVCLR = 36, OB_START2D = 41, OB_WAITVBL = 62, OB_FLIP = 63 };
+enum { OB_RES = 19, OB_MODE = 27, OB_REPINIT = 28, OB_START = 30, OB_STOP = 31, OB_FINAL = 32, OB_EVSET = 34, OB_EVCLR = 36, OB_START2D = 41, OB_FLIPST = 60, OB_WAITVBL = 62, OB_FLIP = 63 };
 #define OB_KEEP (OB_BIT(OB_RES) | OB_BIT(OB_MODE) | OB_BIT(OB_START) | OB_BIT(OB_STOP) | OB_BIT(OB_FINAL) | OB_BIT(OB_EVSET) | OB_BIT(OB_EVCLR) | OB_BIT(OB_START2D))
 // v1.22: la camara y el trabajo de seguimiento tampoco se sueltan a los 5 minutos: el juego puede tener un identificador fingido.
 #define OB_CAMS (OB_BIT(OB_CAM_OPEN) | OB_BIT(OB_CAM_CLOSE) | OB_BIT(OB_CAM_START) | OB_BIT(OB_CAM_FRAME) | OB_BIT(OB_CAM_CONFIG) | OB_BIT(OB_CAM_SYNC))
-#define OB_KEEP2 (OB_KEEP | OB_CAMS | OB_BIT(OB_CAM_STOP) | OB_BIT(OB_TRK_CPU) | OB_BIT(OB_TRK_SUBMIT) | OB_BIT(OB_TRK_WAIT))
-static bool ob_need(int i) { return i >= OB_FIRST && i < OB_FIRST + OB_N && ((OB_KEEP | OB_CAMS) >> (i - OB_FIRST) & 1); }   // sin estos ganchos no se finge nada
+#ifdef AC7
+#define OB_MORE OB_BIT(OB_FLIPST)      // se sigue contestando mientras dure la VR
+#else
+#define OB_MORE 0ull
+#endif
+#define OB_KEEP2 (OB_KEEP | OB_CAMS | OB_MORE | OB_BIT(OB_CAM_STOP) | OB_BIT(OB_TRK_CPU) | OB_BIT(OB_TRK_SUBMIT) | OB_BIT(OB_TRK_WAIT))
+#ifdef AC7      // el juego no enlaza estas (AC7_obs1): si no puede llamarlas, no hace falta vigilarlas
+#define OB_ABSENT (OB_BIT(OB_FINAL) | OB_BIT(OB_EVSET) | OB_BIT(OB_EVCLR) | OB_BIT(OB_CAM_CLOSE))
+#else
+#define OB_ABSENT 0ull
+#endif
+static bool ob_need(int i) { return i >= OB_FIRST && i < OB_FIRST + OB_N && (((OB_KEEP | OB_CAMS) & ~OB_ABSENT) >> (i - OB_FIRST) & 1); }   // sin estos ganchos no se finge nada
 static bool ob_keep(int i) { return i >= OB_FIRST && i < OB_FIRST + OB_N && (OB_KEEP2 >> (i - OB_FIRST) & 1); }
 #define OB_CAMERA OB_FIRST                       // sceCameraIsAttached: s32 (s32 index)
 
@@ -183,6 +199,98 @@ static void tx_ob(hs_txt *x, const hs_event *e)
     tx_s(x, " desde="); tx_x(x, (uint32_t)(e->from - hs_code_base)); tx_c(x, '\n');
 }
 
+#ifdef AC7
+// sceHmdReprojectionStartMultilayer2. Hechos publicos (Ghost VR, medidos en Ace Combat 7 y en la libreria): hasta 4 capas de 0xa8 bytes, con texturas izq/der en +0,
+// muestreador en +0x20, uv izq/der en +0x28 y tipo en +0x78; el comun lleva la etiqueta en +0 y la latencia en +8; el 4.o argumento es el del flip.
+// La primera capa es la escena: se pasa a la forma de Start, que ya se sabe tratar. Las demas (avisos, menus encima) solo se cuentan.
+static volatile uint32_t ml_n, ml_more, ml_found, ml_far, ml_same, ml_last;
+// v0.4: cuanto se ve en una capa: 16x16 puntos de la textura entera, cuantos no son negros ni transparentes. -1: no se puede leer.
+static int ml_lit(uint64_t td, bool alpha)
+{
+    vr_tex v; if ((td & 3) || !vr_can(td, 32, VR_RD, NULL)) return -1;
+    vr_decode((const uint32_t *)td, &v); uint32_t pit = v.pitch | (v.tile == 14 ? CAD_THIN : 0); int n = 0;
+    if (v.dfmt != 10 || (v.tile != 10 && v.tile != 14) || (v.pitch & 127) || v.pitch < v.w || v.w < 256 || v.h < 256 || (v.addr & 255) || !vr_can(v.addr, (uint64_t)v.pitch * ((v.h + 63) & ~63u) * 4, VR_RD, NULL)) return -1;
+    for (uint32_t j = 0; j < 16; j++) for (uint32_t i = 0; i < 16; i++) {
+        uint32_t c = *(const volatile uint32_t *)(v.addr + cad_at((2 * i + 1) * v.w / 32, (2 * j + 1) * v.h / 32, pit));
+        n += ((c & 255) > 16 || (c >> 8 & 255) > 16 || (c >> 16 & 255) > 16) && (!alpha || c >> 24 > 16);
+    }
+    return n;
+}
+// Se manda la escena (capa 0) salvo que este en negro y haya algo en la siguiente: dos veces seguidas, para no ir y venir.
+static uint32_t ml_pick(uint64_t ls, uint32_t count, uint32_t n)
+{
+    static uint32_t now, times, logs; static int a, b;
+    if (count < 2) return now = 0;
+    if (n % 15 == 1) {
+        a = ml_lit(*(const uint64_t *)ls, false); b = ml_lit(*(const uint64_t *)(ls + 0xa8), true);
+        uint32_t want = a >= 0 && a < 3 && b >= 5; times = want == now ? 0 : times + 1; bool sw = times >= 2; if (sw) { now = want; times = 0; }
+        if ((sw || n < 40 || n % 900 == 1) && logs++ < 80) { hs_txt x; x.n = 0; tx_t(&x, hs.now_us()); tx_s(&x, "CAPAS a la vista: escena="); tx_s(&x, a < 0 ? "?" : ""); tx_u(&x, a < 0 ? 0 : (uint32_t)a); tx_s(&x, "/256 segunda="); tx_s(&x, b < 0 ? "?" : ""); tx_u(&x, b < 0 ? 0 : (uint32_t)b); tx_s(&x, "/256 -> se envia la "); tx_u(&x, now); tx_c(&x, '\n'); hs.emit_now(x.b, x.n); }
+    }
+    return now;
+}
+// v0.5: segunda capa. Se mezcla siempre que venga detras de la escena. De 256 puntos: cuantos negros y opacos, con color y transparentes, y con mas color que opacidad.
+static void ml_layer(uint64_t ls, uint32_t count, uint32_t pick, uint32_t n)
+{
+    static uint32_t logs, was = 9; cad_lay.on = false; if (count < 2 || pick) return;
+    const uint64_t *m = (const uint64_t *)(ls + 0xa8); if ((m[0] & 3) || !vr_can(m[0], 32, VR_RD, NULL)) return;
+    const uint32_t *d = (const uint32_t *)m[0]; vr_decode(d, &cad_lay.t); cad_lay.w3 = d[3]; for (int i = 0; i < 8; i++) cad_lay.uv[i] = ((const float *)(m + 5))[i];
+    const vr_tex *v = &cad_lay.t; if (v->dfmt != 10 || (v->tile != 10 && v->tile != 14) || (v->pitch & 127) || v->pitch < v->w || v->w < 256 || v->h < 256 || (v->addr & 255)) return;
+    if (n % 15 == 2 || was == 9) {
+        uint32_t pit = v->pitch | (v->tile == 14 ? CAD_THIN : 0), solid = 0, ghost = 0, bright = 0, half = 0, lit = 0; if (!vr_can(v->addr, (uint64_t)v->pitch * ((v->h + 63) & ~63u) * 4, VR_RD, NULL)) return;
+        for (uint32_t j = 0; j < 16; j++) for (uint32_t i = 0; i < 16; i++) {
+            uint32_t c = *(const volatile uint32_t *)(v->addr + cad_at((2 * i + 1) * v->w / 32, (2 * j + 1) * v->h / 32, pit)), a = c >> 24, r = c & 255, g = c >> 8 & 255, b = c >> 16 & 255, x = r > g ? r : g; if (b > x) x = b;
+            lit += x > 16; solid += x <= 16 && a > 240; ghost += x > 16 && a <= 16; bright += a > 16 && x > a + 8; half += a > 16 && a <= 240;
+        }
+        // Casi todo negro y opaco taparia la escena; color sin opacidad no se veria: en los dos casos se suma.
+        uint32_t want = solid > 160 || (ghost > 2 && ghost * 2 > lit) ? 2 : bright > 2 && bright * 4 > lit ? 1 : 0; bool some = lit || solid, sw = (some && want != cad_lay.mode) || was == 9; if (some) cad_lay.mode = want; was = 1;      // vacia no dice nada: sigue el modo que tenia
+        if ((sw || n % 900 == 2) && logs++ < 80) { hs_txt x; x.n = 0; tx_t(&x, hs.now_us()); tx_s(&x, "SEGUNDA CAPA: de 256 puntos, con_color="); tx_u(&x, lit); tx_s(&x, " negros_opacos="); tx_u(&x, solid); tx_s(&x, " sin_opacidad="); tx_u(&x, ghost); tx_s(&x, " mas_color_que_opacidad="); tx_u(&x, bright); tx_s(&x, " a_medias="); tx_u(&x, half); tx_s(&x, " canales="); tx_x(&x, cad_lay.w3 & 0xfff); tx_s(&x, " -> modo "); tx_u(&x, cad_lay.mode); tx_c(&x, '\n'); hs.emit_now(x.b, x.n); }
+    }
+    cad_lay.on = true;
+}
+static volatile uint32_t fl_n;            // imagenes entregadas
+static uint32_t fl_images(void) { return fl_n; }
+static uint64_t vr_start_ml(uint64_t ls, uint32_t count, uint64_t common, uint64_t flip)
+{
+    uint32_t n = __atomic_add_fetch(&ml_n, 1, __ATOMIC_RELAXED);
+    if ((ls & 7) || (common & 7) || count < 1 || count > 4 || !vr_can(ls, count * 0xa8, VR_RD, NULL) || !vr_can(common, 0x28, VR_RD, NULL)) return vr_start(true, 0, 0, flip);
+    union { uint64_t q[12]; uint32_t w[24]; } p; float pose[7]; const uint64_t *l = (const uint64_t *)ls;
+    for (int i = 0; i < 12; i++) p.q[i] = 0;
+    __atomic_add_fetch(&fl_n, 1, __ATOMIC_RELAXED); es_mark(ES_START, 0);
+    { uint32_t k = ml_pick(ls, count, n); ml_layer(ls, count, k, n); const uint64_t *m = (const uint64_t *)(ls + k * 0xa8); p.q[0] = m[0]; p.q[1] = m[1]; p.q[2] = m[4]; for (int i = 0; i < 4; i++) p.q[3 + i] = m[5 + i]; }
+    p.q[7] = *(const uint64_t *)common; p.w[16] = *(const uint32_t *)(common + 8);
+    int at = cad_pose_ml((const float *)(ls + 0x48), 24, pose, true);
+    // v0.4: la primera capa trae en +0x80 un puntero (AC7_vr1). Si no esta la postura en la capa, se busca alli; se copia el contenido al registro unas pocas veces.
+    static uint64_t ptex; static float ppose[7]; uint64_t far = *(const uint64_t *)(ls + 0x80), tex0 = 0; bool in = !(far & 3) && far && vr_can(far, 256, VR_RD, NULL);
+    if (at < 0 && in) { int k = cad_pose_ml((const float *)far, 64, pose, false); if (k >= 0) { at = 0x100 + k; __atomic_add_fetch(&ml_far, 1, __ATOMIC_RELAXED); } }
+    if (in && (n == 4 || n == 5 || n == 600 || n == 601 || n == 3000)) {
+        const uint32_t *w = (const uint32_t *)far; for (int j = 0; j < 4; j++) { hs_txt x; x.n = 0; tx_s(&x, j ? "          " : "PUNTERO de la capa:"); for (int i = 0; i < 16; i++) { tx_c(&x, ' '); tx_x(&x, w[j * 16 + i]); } tx_c(&x, '\n'); hs.emit_now(x.b, x.n); }
+        hs_txt x; x.n = 0; tx_s(&x, "   postura usada:"); for (int i = 3; i < 7; i++) { tx_c(&x, ' '); union { float f; uint32_t u; } v; v.f = pose[i]; tx_x(&x, v.u); } tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+    }
+    // El juego repite la ultima imagen cuando no tiene otra: la misma imagen conserva la postura con que llego.
+    if (vr_can(l[0], 32, VR_RD, NULL)) tex0 = *(const uint64_t *)l[0] & 0xffffffffffull;
+    if (at < 0 && tex0 && tex0 == ptex) { for (int i = 0; i < 7; i++) pose[i] = ppose[i]; __atomic_add_fetch(&ml_same, 1, __ATOMIC_RELAXED); }
+    else for (int i = 0; i < 7; i++) ppose[i] = pose[i];
+    ptex = tex0;
+    if (at >= 0) __atomic_add_fetch(&ml_found, 1, __ATOMIC_RELAXED);
+    if (count > 1) __atomic_add_fetch(&ml_more, 1, __ATOMIC_RELAXED);
+    static volatile uint32_t lines; bool change = __atomic_exchange_n(&ml_last, count, __ATOMIC_RELAXED) != count;
+    if ((n <= 3 || change || n % 1800 == 0) && __atomic_add_fetch(&lines, 1, __ATOMIC_RELAXED) <= 60) {
+        hs_txt x; x.n = 0; tx_t(&x, hs.now_us()); tx_s(&x, "CAPAS #"); tx_u(&x, n); tx_s(&x, " cuantas="); tx_u(&x, count); tx_s(&x, " postura="); if (at >= 0) { tx_s(&x, "en_la_capa+"); tx_x(&x, 0x48 + 4 * (uint32_t)at); } else tx_s(&x, "la_ultima_entregada");
+        const uint32_t *c = (const uint32_t *)common; tx_s(&x, " comun="); for (int i = 2; i < 10; i++) { if (i > 2) tx_c(&x, ','); tx_x(&x, c[i]); } tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+        for (uint32_t k = 0; k < count; k++) {
+            const uint32_t *w = (const uint32_t *)(ls + k * 0xa8); x.n = 0; tx_s(&x, "   capa "); tx_u(&x, k); tx_s(&x, " tipo="); tx_u(&x, w[30]);
+            uint64_t tx = *(const uint64_t *)w; if (!(tx & 3) && vr_can(tx, 32, VR_RD, NULL)) { vr_tex v; vr_decode((const uint32_t *)tx, &v); tx_s(&x, " tamano="); tx_u(&x, v.w); tx_c(&x, 'x'); tx_u(&x, v.h); tx_s(&x, " formato="); tx_u(&x, v.dfmt); tx_s(&x, " organizacion="); tx_u(&x, v.tile); }
+            tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+            x.n = 0; tx_s(&x, "     datos:"); for (int i = 10; i < 42; i++) { if (i == 26) { tx_c(&x, '\n'); hs.emit_now(x.b, x.n); x.n = 0; tx_s(&x, "          "); } tx_c(&x, ' '); tx_x(&x, w[i]); } tx_c(&x, '\n'); hs.emit_now(x.b, x.n);
+        }
+    }
+    return vr_start(true, (uint64_t)&p, (uint64_t)pose, flip);
+}
+#endif
+#ifdef FARPOINT
+#include "farpoint_mando.h"
+static uint64_t fo_start_ml(uint64_t ls, uint32_t count, uint64_t common, uint64_t pose, uint64_t flip);
+#endif
 static uint64_t ob_pass(int i, uint64_t from, HS_ARGS)
 {
     uint64_t k0 = md_tsc(), kr = 0;          // coste propio: todo menos lo que tarde la real
@@ -210,7 +318,13 @@ static uint64_t ob_pass(int i, uint64_t from, HS_ARGS)
     int o = i - OB_FIRST;
     uint64_t r = 0;
     bool held = true;                        // true = no se llama a la real
+#ifdef FARPOINT
+    (void)vr_start_ml; if (o == OB_START) r = fo_start_ml(a1, (uint32_t)a2, a3, a4, a5);
+#elif defined AC7
+    if (o == OB_START) r = vr_start_ml(a1, (uint32_t)a2, a3, a4);
+#else
     if (o == OB_START) r = vr_start(true, a1, a2, a3);
+#endif
     else if (o == OB_START2D) r = vr_start(false, a1, 0, a2);
     else if (!(o == OB_MODE && vr_mode_before(a1, a3, &r)) && !cam_before(o, a1, a2, a3, &r)) {
         held = false;
@@ -220,6 +334,9 @@ static uint64_t ob_pass(int i, uint64_t from, HS_ARGS)
         uint64_t k1 = md_tsc();
         r = f->real(a1, a2, a3, a4, a5, a6);
         kr = md_tsc() - k1;
+#ifdef AC7
+        if (o == OB_FLIPST) es_mark(ES_STATUS, 0);
+#endif
         if (o == OB_WAITVBL) __atomic_add_fetch(&md_vbl, kr, __ATOMIC_RELAXED);
 #ifndef PARTIDA
         if ((o == OB_WAITVBL || o == OB_FLIP) && !md_quiet) md_put(o == OB_FLIP ? EV_FLIP : EV_VBL, 0, 0);
@@ -234,7 +351,14 @@ static uint64_t ob_pass(int i, uint64_t from, HS_ARGS)
         if (hs_faking()) __atomic_store_n(&hs_before_close, hs_last_call, __ATOMIC_SEQ_CST);
     }
     bool fake = false;
+#ifdef FARPOINT
+    if (o == OB_TRK_RESULT) fo_track(r, a1, a2);
+    fo_reg(o, r, a1, a2);
+#endif
     if (o == OB_TRK_RESULT || o == OB_TRK_SENSOR) fake = head_fake(o, r, a1, a2);
+#ifdef FARPOINT
+    if (o == OB_TRK_RESULT && !fake) fake = fo_gun_fake(r, a1, a2);
+#endif
     if (i == OB_FIRST + OB_FOV || i == OB_FIRST + OB_EYE) fake = ob_data_fake(i - OB_FIRST, r, a1, a2, a3);
     if (o == OB_RES) fake = vr_res_fake(a1, r, a2);
     uint64_t out = fake ? 0 : r;

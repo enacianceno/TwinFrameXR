@@ -2,45 +2,46 @@
 
 # TwinFrameXR
 
-**TwinFrameXR** (nombre interno: PS4QuestVR), de OneLunchMan, es un experimento para jugar en VR a *Star Wars: Squadrons* de una PS4 con unas Meta Quest, por WiFi y sin un PSVR.
+**TwinFrameXR**, de OneLunchMan, permite jugar en VR a dos juegos de PS4 con unas Meta Quest, por WiFi y sin un PSVR. El juego corre en tu PS4: el PC solo hace falta para instalarlo.
 
-Tiene dos partes:
+**[English](README.en.md)** · **[Descargar](https://github.com/enacianceno/TwinFrameXR/releases)**
 
-- **Plugin para la PS4** (`psvr_probe`, en C). Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la reduce y la comprime en el procesador y la envía por UDP (puerto 9777).
-- **App para la Quest** (`quest_cadena`, en C++ con OpenXR). Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba y devuelve a la PS4 el giro de la cabeza.
+> **Versión 1.0.** Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN y tu propia copia del juego.
 
-Versión de este código: **v1.30**.
+**[Instalación paso a paso](docs/INSTALACION.md)** · [Versiones](docs/VERSIONES.md) · [Software de terceros](THIRD_PARTY.md)
 
-## Estado: experimental
+## Qué funciona
 
-Funciona, pero es un prototipo hecho y probado por una sola persona con un solo equipo. No es un producto, y no hay compilados para descargar.
+| Juego | Identificador y versión | Plugin | Estado |
+|---|---|---|---|
+| *Star Wars: Squadrons* | CUSA15089, 1.10 | `psvr_probe.prx` 1.38 | **Funciona.** Partidas completas; la última, de 35 minutos seguidos |
+| *Ace Combat 7* | CUSA07202, 1.00 | `psvr_ac7.prx` 0.12 | **Funciona.** Menús, hangar y misiones, con el juego a 60. La partida más larga con esta versión fue de unos 24 minutos |
 
 | Probado con | |
 |---|---|
 | Consola | PS4 Slim, firmware 14.00, con GoldHEN |
 | Visor | Meta Quest 3S |
 | Red | WiFi doméstica |
-| Juego | *Star Wars: Squadrons* |
 
-| Versión | Prueba real en la consola | Resultado |
-|---|---|---|
-| v1.27 | T4a, 25-12-2026 | Misión jugada con imagen en vivo; 25,5 imágenes por segundo en la Quest |
-| v1.28 | T4b, 25-12-2026 | Misión jugada; 28,7 imágenes por segundo y centro más nítido |
-| v1.29 | T4c, 25-12-2026 | Misión jugada; 28,2 imágenes por segundo y zona nítida más ancha |
-| v1.30 | T4d, 25-12-2026 | Misión jugada con sonido y pantalla de carga; 27,6 imágenes por segundo |
+*Farpoint* (CUSA04508) está en pruebas: su código está aquí, pero no va en la descarga.
 
-Los detalles están en [docs/VERSIONES.md](docs/VERSIONES.md). Ningún otro modelo de consola, firmware, visor o juego está probado.
+Otra región o versión del juego no entra en VR: sale un aviso y el juego va normal. Ningún otro modelo de consola, firmware o visor está probado.
+
+Tiene dos partes:
+
+- **Plugin para la PS4**, en C. Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la comprime con la GPU de la consola y la envía por la red de casa. Solo actúa en los juegos que pongas en la lista de GoldHEN.
+- **App para la Quest** (`quest_cadena`), en C++ con OpenXR. Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba, reproduce el sonido y devuelve a la PS4 el movimiento de la cabeza y los mandos.
 
 ## Límites
 
-- **Calidad:** la imagen llega muy reducida. Solo el centro se acerca a la nitidez original.
-- **Ritmo y retraso:** unas 25 a 29 imágenes por segundo, y unos 90 a 100 ms desde que mueves la cabeza hasta que se ve. La Quest corrige el giro, pero no lo que se mueve dentro del juego.
-- **Cabeza:** solo se envía el giro. Acercarse o inclinarse no hace nada.
-- **Sonido:** llega mezclado a estéreo. No se envían el chat de voz ni el altavoz del mando.
-- **Cargas:** se ven en una pantalla plana de 480x270, a unas 15 imágenes por segundo.
+- **Ritmo y retraso:** unas 30 imágenes por segundo en la Quest, y alrededor de 0,1 segundos desde que mueves la cabeza hasta que llega la imagen. Con mal WiFi, peor. La Quest corrige el giro, pero no lo que se mueve dentro del juego. **Puede marear.**
+- **Calidad:** el centro se ve nítido y los lados, menos.
+- **Cabeza:** se envían el giro y los movimientos cortos, hasta unos 35 cm. Es para jugar sentado; no sirve para caminar.
+- **Idioma:** los avisos y el menú solo están en español.
+- **Sonido:** llega en estéreo. Con mal WiFi puede tener pequeños cortes. No se envían el chat de voz ni el altavoz del mando.
+- **Ace Combat 7:** los textos van pegados a la vista.
 - **Estabilidad:** el juego puede cerrarse. Haz antes una copia de tu partida.
 - **Red:** los datos van sin cifrar y sin contraseña. Úsalo solo en una red doméstica de confianza, nunca por internet.
-- **Un intento por permiso:** el plugin crea `spoof_usado_*.txt` al empezar y no vuelve a fingir hasta que lo borres.
 
 ## Compilar
 
@@ -51,10 +52,12 @@ Se compila en Windows x64. Hace falta:
 - **Pruebas:** Python 3.12 o posterior con `numpy` y `Pillow`.
 
 1. Copia `config.ejemplo.env` como `config.local.env` y escribe tus rutas y tu clave de firma. Git ignora ese archivo.
-2. Plugin, desde PowerShell. Sale en `build\plugin\psvr_probe.prx`:
+2. Plugin, desde PowerShell. Los tres salen del mismo código, cada uno en su carpeta de `build`:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File build.ps1 -Partida
+   powershell -ExecutionPolicy Bypass -File build.ps1 -Ac7
+   powershell -ExecutionPolicy Bypass -File build.ps1 -Farpoint
    ```
 
 3. App, desde Git Bash. Sale en `build/quest/cadena.apk`:
@@ -67,30 +70,17 @@ Se compila en Windows x64. Hace falta:
 
    ```powershell
    python pruebas/ejecuta.py
+   python pruebas/ejecuta.py --ac7
+   python pruebas/ejecuta.py --farpoint
    ```
 
 Las pruebas usan un juego simulado y una escena geométrica generada con fórmulas (`pruebas/escena.py`).
-
-## Usar
-
-Solo para quien ya tiene su propia consola con GoldHEN, su propio juego y sabe restaurarla.
-
-1. Copia `psvr_probe.prx` a `/data/GoldHEN/plugins/` y actívalo en `plugins.ini` solo para el identificador de tu juego.
-2. Crea `/data/psvrquest/config.txt` con la línea `spoof=1`.
-3. Instala la app en la Quest y escribe la dirección de tu PS4 en `ip.txt`, dentro de la carpeta privada de la app (`files/`). Sin ese archivo la app no envía nada a nadie.
-4. Abre la app y después el juego. El plugin espera a que el menú esté estable durante un minuto, avisa en la TV y entonces activa la VR.
-5. **A o X durante 2 segundos:** salir de la VR. **B o Y:** cambiar el nivel de imagen.
-6. **B o Y durante 1 segundo:** pasar de sonido en la Quest y la TV a solo la Quest o solo la TV. **Apretar un joystick:** centrar la vista.
-
-Para desactivarlo, vacía `plugins.ini` y pon `spoof=0`.
 
 ## Carpetas
 
 | Carpeta | Contenido |
 |---|---|
-| `psvr_probe/source` | Plugin. `cadcomun.h` y `receptor.h` los comparte con la app |
-| `psvr_probe/test` | Pruebas del plugin con un juego simulado |
-| `psvr_probe/gpu` | Compresor ETC2 para la GPU de la PS4. **Sin probar en la consola**: la versión de partida no lo usa |
+| `psvr_probe` | Plugin de los tres juegos: fuentes, compresor para la GPU y pruebas. La app usa también algunos de sus archivos |
 | `quest_cadena` | App de la Quest y `ps4_imitada.py`, que imita a la PS4 desde el PC |
 | `scripts` | Análisis de las medidas y generador del código de la GPU |
 | `pruebas` | Escena inventada y lanzador de las pruebas |
@@ -105,7 +95,7 @@ Desarrollado con ayuda de IA (Claude Code).
 
 ## Aviso legal
 
-- Proyecto independiente. **No está afiliado, patrocinado ni aprobado** por Sony, Meta, Electronic Arts, Lucasfilm ni Anthropic. PlayStation, PS4, PSVR, Meta Quest, Star Wars y Star Wars: Squadrons son marcas de sus dueños y se citan solo para decir con qué funciona.
+- Proyecto independiente. **No está afiliado, patrocinado ni aprobado** por Sony, Meta, Electronic Arts, Lucasfilm, Bandai Namco ni Anthropic. PlayStation, PS4, PSVR, Meta Quest, Star Wars, Star Wars: Squadrons, Ace Combat y Farpoint son marcas de sus dueños y se citan solo para decir con qué funciona.
 - **No incluye material suyo:** ni juegos, ni imágenes del juego, ni firmware, ni bibliotecas o claves de la consola.
 - No sirve para obtener juegos ni para saltarse su protección. Necesitas tu consola y tu copia legítima.
 - Modificar una consola puede incumplir las condiciones de uso del fabricante y causar pérdida de datos o la suspensión de la cuenta. Lo haces bajo tu responsabilidad.

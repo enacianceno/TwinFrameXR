@@ -1,10 +1,12 @@
 # TwinFrameXR: compila el plugin de la PS4. Licencia: GPL-3.0-only (LICENSE).
 # Uso:  powershell -ExecutionPolicy Bypass -File build.ps1 -Partida
-#   -Partida  una partida por WiFi: es la version probada en la consola
+#   -Partida  Squadrons (psvr_probe): es la version probada en la consola
+#   -Ac7      Ace Combat 7 (psvr_ac7)
+#   -Farpoint Farpoint (psvr_farpoint), en pruebas
 #   -Cadena   prueba corta de la cadena de imagen
 #   sin nada  medidas internas (no hace falta para jugar)
-# Rutas: config.local.env (ver config.ejemplo.env) o variables de entorno. Todo sale en build\plugin; no se toca nada fuera.
-param([switch]$Cadena, [switch]$Partida)
+# Rutas: config.local.env (ver config.ejemplo.env) o variables de entorno. Los tres plugins salen del mismo codigo (psvr_probe\source), cada uno en su carpeta de build; no se toca nada fuera.
+param([switch]$Cadena, [switch]$Partida, [switch]$Ac7, [switch]$Farpoint)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -21,7 +23,8 @@ $env:OO_PS4_TOOLCHAIN = $oo   # create-fself lo exige
 $clang = Join-Path $llvm 'clang.exe'; $lld = Join-Path $llvm 'ld.lld.exe'; $ar = Join-Path $llvm 'llvm-ar.exe'
 function Run($exe, [string[]]$a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "Fallo: $exe $($a -join ' ')" } }
 
-$name = 'psvr_probe'; $out = Join-Path $root 'build\plugin'; $b = Join-Path $root 'build\sdk'
+if ($Ac7 -or $Farpoint) { $Partida = $true }
+$name = if ($Farpoint) { 'psvr_farpoint' } elseif ($Ac7) { 'psvr_ac7' } else { 'psvr_probe' }; $interno = 'psvr_probe'; $out = Join-Path $root "build\$name"; $b = Join-Path $root 'build\sdk'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force $out, $b | Out-Null
 
@@ -44,13 +47,16 @@ if (-not (Test-Path $lib)) {
 $defs = @('-D_BSD_SOURCE=1','-D__BSD_VISIBLE=1','-D__PS4__=1','-DOO=1','-D__OPENORBIS__=1','-D__OOPS4__=1','-D__FINAL__=1')
 if ($Cadena -or $Partida) { $defs += '-DCADENA=1' }
 if ($Partida) { $defs += '-DPARTIDA=1' }
+if ($Ac7 -or $Farpoint) { $defs += '-DAC7=1' }
+if ($Farpoint) { $defs += '-DFARPOINT=1' }
 $cflags = @('--target=x86_64-pc-freebsd12-elf','-fPIC','-funwind-tables','-O2','-Wall','-Wextra','-Wno-unused-parameter','-Wno-missing-field-initializers',
             '-march=btver2','-mtune=btver2','-isysroot',$oo,'-isystem',"$oo\include","-I$sdk\include",'-Wno-c99-designator') + $defs
 Write-Host '[+] Compilando y enlazando'
-Run $clang ($cflags + @('-c', (Join-Path $root "$name\source\main.c"), '-o', "$out\main.o"))
+Run $clang ($cflags + @('-c', (Join-Path $root "psvr_probe\source\main.c"), '-o', "$out\main.o"))
 Run $lld @('-m','elf_x86_64','-pie','-e','_init','--script',"$oo\link.x",'--eh-frame-hdr',"-L$oo\lib","-L$b",
-           "$out\main.o",'-lGoldHEN_Hook','-lkernel','-lc','-o',"$out\$name.elf")
+           "$out\main.o",'-lGoldHEN_Hook','-lkernel','-lc','-o',"$out\$interno.elf")
 # con nombres relativos: la herramienta guarda dentro del plugin la ruta que recibe
-Push-Location $out; try { Run "$oo\bin\windows\create-fself.exe" @("-in=$name.elf","-out=$name.oelf","-lib=$name.prx",'--paid','0x3800000000000011') } finally { Pop-Location }
+Push-Location $out; try { Run "$oo\bin\windows\create-fself.exe" @("-in=$interno.elf","-out=$interno.oelf","-lib=$interno.prx",'--paid','0x3800000000000011') } finally { Pop-Location }
+if ($name -ne $interno) { Rename-Item "$out\$interno.prx" "$name.prx"; Rename-Item "$out\$interno.oelf" "$name.oelf" }
 Write-Host "[+] Listo: $out\$name.prx"
 Write-Host "    sha256 $((Get-FileHash "$out\$name.prx" -Algorithm SHA256).Hash.ToLower())"

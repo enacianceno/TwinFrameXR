@@ -20,7 +20,7 @@ def corre(seg=20, loss=0.0, dos=True, ms=4, jit=4, ppm=0, vid=75000, burst=None,
                 for c in ((pos, pos - 768) if dos else (pos,)):
                     if c < 0: continue
                     x = (t - t0) / 1e6; dead = (burst and x % burst[0] < burst[1]) or (corte and corte[0] < x < corte[1]) or r.random() < loss; k += 1
-                    if not dead: heapq.heappush(q, (t + int(1000 * (ms + r.random() * jit)), k, struct.pack("<IIQQHHI", 0x31415150, (c + base) & 0xffffffff, 0x5133535032353132, off + int((nxt - t0 - (pos - c) * 1e6 / 48000)), 256, 0, k) + tono(np.arange(c, c + 256))))
+                    if not dead: heapq.heappush(q, (t + int(1000 * (ms + r.random() * jit)), k, struct.pack("<IIQQHHI", 0x31415150, (c + base) & 0xffffffff, 0x5133535032353337, off + int((nxt - t0 - (pos - c) * 1e6 / 48000)), 256, 0, k) + tono(np.arange(c, c + 256))))
                 pos += 256
             nxt += blk * 1e6 / 48000 * (1 + ppm / 1e6)
         while q and q[0][0] <= t: b = heapq.heappop(q)[2]; assert d.p_put(b, len(b), t)

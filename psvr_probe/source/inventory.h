@@ -4,7 +4,11 @@
 // firma no esta respaldada. Que se importe no demuestra que se llame.
 // Nombres: cabeceras de shadPS4 (Hmd, VrTracker, Camera) y OpenOrbis (VideoOut, UserService).
 #pragma once
+#ifdef AC7
+#define INV_N 324
+#else
 #define INV_N 328
+#endif
 static const struct { const char *name; int lib; } inv_f[INV_N] = {
     { "sceHmdDistortionGet2dVrCommand", HS_HMD },
     { "sceHmdDistortionGetCompoundEyeCorrectionCommand", HS_HMD },
@@ -106,12 +110,16 @@ static const struct { const char *name; int lib; } inv_f[INV_N] = {
     { "sceVideoOutAddBufferYccPrivilege", HS_VIDEO },
     { "sceVideoOutAddDisplayPositionEvent", HS_VIDEO },
     { "sceVideoOutAddDriver", HS_VIDEO },
+#ifndef AC7      // espera.h
     { "sceVideoOutAddFlipEvent", HS_VIDEO },
+#endif
     { "sceVideoOutAddPreVblankStartEvent", HS_VIDEO },
     { "sceVideoOutAddS3dHmdPrivilege", HS_VIDEO },
     { "sceVideoOutAddSetModeEvent", HS_VIDEO },
     { "sceVideoOutAddStereoBuffer", HS_VIDEO },
+#ifndef AC7      // espera.h
     { "sceVideoOutAddVblankEvent", HS_VIDEO },
+#endif
     { "sceVideoOutAdjustColor_", HS_VIDEO },
     { "sceVideoOutBufferAttribute", HS_VIDEO },
     { "sceVideoOutColorSettingsSetGamma_", HS_VIDEO },
@@ -140,7 +148,9 @@ static const struct { const char *name; int lib; } inv_f[INV_N] = {
     { "sceVideoOutGetCurrentOutputMode_", HS_VIDEO },
     { "sceVideoOutGetDeviceInfoExOts_", HS_VIDEO },
     { "sceVideoOutGetDeviceInfoEx_", HS_VIDEO },
+#ifndef AC7
     { "sceVideoOutGetEventCount", HS_VIDEO },
+#endif
     { "sceVideoOutGetEventData", HS_VIDEO },
     { "sceVideoOutGetEventId", HS_VIDEO },
     { "sceVideoOutGetHdmiKsvList_", HS_VIDEO },
@@ -152,7 +162,9 @@ static const struct { const char *name; int lib; } inv_f[INV_N] = {
     { "sceVideoOutGetVideoOutModeByBusSpecifier_", HS_VIDEO },
     { "sceVideoOutHdmiMonitorInfoIsSupportedHdcpVersion_", HS_VIDEO },
     { "sceVideoOutHdmiMonitorInfoIsSupportedVideoOutMode_", HS_VIDEO },
+#ifndef AC7      // espera.h
     { "sceVideoOutIsFlipPending", HS_VIDEO },
+#endif
     { "sceVideoOutLockBuffer", HS_VIDEO },
     { "sceVideoOutRegisterBufferAttribute", HS_VIDEO },
     { "sceVideoOutRegisterStereoBuffers", HS_VIDEO },
