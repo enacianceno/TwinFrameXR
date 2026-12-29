@@ -6,7 +6,7 @@
 
 **[English](README.en.md)** · **[Descargar](https://github.com/enacianceno/TwinFrameXR/releases)**
 
-> **Versión 1.0.** Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN y tu propia copia del juego.
+> **Versión 1.0.** Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN y tu propia copia del juego. Esta version solo es para 2 juegos, esta en desarrollo y proximamente se añadiran mas juegos, los siguientes: FARPOIN y No Man's Sky. asi como una mejora al hambiente XR en las quest para minimizar el uso de la PS4. si te interesa un juegoen especial ponlo en los comentarios. se necesita una buena red WIFI.
 
 **[Instalación paso a paso](docs/INSTALACION.md)** · [Versiones](docs/VERSIONES.md) · [Software de terceros](THIRD_PARTY.md)
 
