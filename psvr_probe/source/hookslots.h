@@ -650,7 +650,22 @@ static bool hs_can_write(uint64_t p, uint32_t n)
 #endif
 #include "dialog.h"
 #include "transparent.h"
+#if defined AC7 && defined PARTIDA && !defined FARPOINT
+#include "tv.h"
+#endif
 #include "gnmtap.h"
+#if defined AC7 && defined PARTIDA && !defined FARPOINT
+// sceVideoOutUnregisterBuffers (la 2 de transparent.h): primero se deja de leer; despues, lo de siempre. Guarda todos los registros, como los de gnmtap.h.
+#define TV_GONE_K 2
+static __attribute__((naked, used)) uint64_t tv_hook_gone(HS_ARGS) { __asm__(
+    "pushq %%rax\n\t" "pushq %%r9\n\t" "pushq %%r8\n\t" "pushq %%rcx\n\t" "pushq %%rdx\n\t" "pushq %%rsi\n\t" "pushq %%rdi\n\t" "pushq %%r10\n\t" "pushq %%rbp\n\t"
+    "movq %%rsp, %%rbp\n\t" "subq $256, %%rsp\n\t" "andq $-16, %%rsp\n\t" GN_X(GN_SAVE)
+    "cld\n\t" "callq tv_gone\n\t" GN_X(GN_LOAD)
+    "movq %%rbp, %%rsp\n\t" "popq %%rbp\n\t" "popq %%r10\n\t" "popq %%rdi\n\t" "popq %%rsi\n\t" "popq %%rdx\n\t" "popq %%rcx\n\t" "popq %%r8\n\t" "popq %%r9\n\t" "popq %%rax\n\t"
+    "jmp tr_hook_2" : : : ); }
+#undef TR_HOOKS
+#define TR_HOOKS tr_hook_0, tr_hook_1, tv_hook_gone, tr_hook_3, tr_hook_4, tr_hook_5, tr_hook_6, tr_hook_7, tr_hook_8, tr_hook_9, tr_hook_10, tr_hook_11, tr_hook_12, tr_hook_13
+#endif
 #include "gpujob.h"
 #ifdef CADENA
 #include "sonido.h"

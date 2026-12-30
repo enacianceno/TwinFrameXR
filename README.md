@@ -2,35 +2,64 @@
 
 # TwinFrameXR
 
-**TwinFrameXR**, de OneLunchMan, permite jugar en VR a dos juegos de PS4 con unas Meta Quest, por WiFi y sin un PSVR. El juego corre en tu PS4: el PC solo hace falta para instalarlo.
+**Juega en VR a tus juegos de PS4 con unas Meta Quest: por WiFi, sin cables y sin un PSVR.** El juego corre en tu PS4. El PC solo hace falta para instalarlo.
 
-**[English](README.en.md)** · **[Descargar](https://github.com/enacianceno/TwinFrameXR/releases)**
+### [⬇ Descargar](https://github.com/enacianceno/TwinFrameXR/releases/latest) · [📖 Instalar paso a paso](docs/INSTALACION.md) · [English](README.en.md)
 
-> **Versión 1.0.** Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN y tu propia copia del juego. Esta version solo es para 2 juegos, esta en desarrollo y proximamente se añadiran mas juegos, los siguientes: FARPOIN y No Man's Sky. asi como una mejora al hambiente XR en las quest para minimizar el uso de la PS4. si te interesa un juegoen especial ponlo en los comentarios. se necesita una buena red WIFI.
+> **Versión 1.1.** En desarrollo. Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN, tu propia copia del juego y una buena red WiFi.
 
-**[Instalación paso a paso](docs/INSTALACION.md)** · [Versiones](docs/VERSIONES.md) · [Software de terceros](THIRD_PARTY.md)
+## Lo nuevo: casi todo desde la Quest
 
-## Qué funciona
+Abre TwinFrameXR en la PS4 y en la Quest. A partir de ahí, casi no tocas la consola:
 
-| Juego | Identificador y versión | Plugin | Estado |
-|---|---|---|---|
-| *Star Wars: Squadrons* | CUSA15089, 1.10 | `psvr_probe.prx` 1.38 | **Funciona.** Partidas completas; la última, de 35 minutos seguidos |
-| *Ace Combat 7* | CUSA07202, 1.00 | `psvr_ac7.prx` 0.12 | **Funciona.** Menús, hangar y misiones, con el juego a 60. La partida más larga con esta versión fue de unos 24 minutos |
+1. Ves tu habitación y, delante, **las portadas de tus juegos compatibles**. Apunta a una y aprieta el gatillo: se abre en la PS4.
+2. En *Ace Combat 7* ves **el menú del juego dentro de la Quest** y eliges ahí la VR con tus mandos.
+3. Juegas en VR con imagen, sonido, vibración y los mandos de la Quest.
+4. Al salir, **cierras el juego desde la Quest** y vuelves a las portadas para elegir otro.
 
-| Probado con | |
-|---|---|
-| Consola | PS4 Slim, firmware 14.00, con GoldHEN |
-| Visor | Meta Quest 3S |
-| Red | WiFi doméstica |
+## Juegos
 
-*Farpoint* (CUSA04508) está en pruebas: su código está aquí, pero no va en la descarga.
+| Juego | Identificador y versión | Estado |
+|---|---|---|
+| *Star Wars: Squadrons* | CUSA15089, 1.10 | **Funciona.** Partidas completas, la más larga de 35 minutos |
+| *Ace Combat 7* | CUSA07202, 1.00 | **Funciona.** Menús, hangar y misiones, con el juego a 60 imágenes por segundo |
+| *Farpoint* | CUSA04508, 1.00 | **En pruebas.** Se juega: tu mano derecha apunta el arma. Partida más larga: 22 minutos |
+| *No Man's Sky* | CUSA04841 | **En camino.** Ya entra en VR en las pruebas; aún no va en la descarga |
 
-Otra región o versión del juego no entra en VR: sale un aviso y el juego va normal. Ningún otro modelo de consola, firmware o visor está probado.
+Otra región o versión no entra en VR: sale un aviso y el juego va normal en la TV.
 
-Tiene dos partes:
+Probado solo con una **PS4 Slim (firmware 14.00, GoldHEN)**, una **Meta Quest 3S** y WiFi doméstico.
 
-- **Plugin para la PS4**, en C. Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la comprime con la GPU de la consola y la envía por la red de casa. Solo actúa en los juegos que pongas en la lista de GoldHEN.
-- **App para la Quest** (`quest_cadena`), en C++ con OpenXR. Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba, reproduce el sonido y devuelve a la PS4 el movimiento de la cabeza y los mandos.
+**¿Te interesa otro juego de PSVR?** [Pídelo aquí](https://github.com/enacianceno/TwinFrameXR/issues).
+
+## Instalar, en corto
+
+1. **Copia tu partida** a un USB, por si acaso.
+2. **PS4:** instala `TwinFrameXR_lanzador.pkg` desde un USB con el instalador de paquetes de GoldHEN.
+3. **PS4:** por FTP, copia la carpeta `data` de la descarga y añade las líneas de tus juegos a `plugins.ini`.
+4. **Quest:** instala `TwinFrameXR.apk` con SideQuest.
+
+Se hace una sola vez y lleva alrededor de media hora. **[Aquí está cada paso explicado](docs/INSTALACION.md)**, con qué hacer si algo falla.
+
+## Jugar
+
+1. Enciende la PS4, carga GoldHEN y abre **TwinFrameXR** en la consola.
+2. Ponte la Quest y abre **TwinFrameXR**. La PS4 se busca sola.
+3. Elige el juego. En *Ace Combat 7*, elige la VR en su menú; los demás entran solos.
+4. Para salir, mantén el botón de menú (☰) algo más de 1 segundo y elige **Salir de la VR**.
+
+Deja el DualShock 4 encendido: sigue funcionando a la vez.
+
+## Qué viene después
+
+- **No Man's Sky**, con tus dos manos como mandos Move.
+- Mejorar el ambiente en la Quest para tocar la PS4 todavía menos.
+- Ver los menús de la PS4 desde la Quest.
+- Aguantar mejor los cortes del WiFi.
+- Más juegos, según lo que pidáis.
+- Más adelante, estudiar si puede funcionar con un móvil Android y un visor de cartón.
+
+Son planes, no promesas: no hay fechas.
 
 ## Límites
 
@@ -39,9 +68,17 @@ Tiene dos partes:
 - **Cabeza:** se envían el giro y los movimientos cortos, hasta unos 35 cm. Es para jugar sentado; no sirve para caminar.
 - **Idioma:** los avisos y el menú solo están en español.
 - **Sonido:** llega en estéreo. Con mal WiFi puede tener pequeños cortes. No se envían el chat de voz ni el altavoz del mando.
-- **Ace Combat 7:** los textos van pegados a la vista.
+- **Ace Combat 7:** los textos van pegados a la vista. El menú que se ve antes de la VR va a unas 12 imágenes por segundo.
 - **Estabilidad:** el juego puede cerrarse. Haz antes una copia de tu partida.
 - **Red:** los datos van sin cifrar y sin contraseña. Úsalo solo en una red doméstica de confianza, nunca por internet.
+
+## Cómo funciona
+
+- **Plugin para la PS4** (`psvr_probe`), en C. Se carga con GoldHEN. Contesta al juego como si hubiera un PSVR conectado, lee la imagen de los dos ojos, la comprime con la GPU de la consola y la envía por la red de casa. Solo actúa en los juegos que pongas en la lista de GoldHEN.
+- **App para la PS4** (`lanzador`), en C. Abre y cierra los juegos cuando se lo pides desde la Quest.
+- **App para la Quest** (`quest_cadena`), en C++ con OpenXR. Muestra a cada ojo su imagen, corrige el giro ocurrido mientras viajaba, reproduce el sonido y devuelve a la PS4 el movimiento de la cabeza y los mandos.
+
+[Versiones y medidas](docs/VERSIONES.md) · [Software de terceros](THIRD_PARTY.md)
 
 ## Compilar
 
@@ -66,7 +103,13 @@ Se compila en Windows x64. Hace falta:
    bash quest_cadena/compila.sh
    ```
 
-4. Pruebas en el PC, sin consola ni visor:
+4. App de la PS4, desde Git Bash. Sale en `lanzador/TwinFrameXR_lanzador.pkg`:
+
+   ```bash
+   bash lanzador/compila.sh
+   ```
+
+5. Pruebas en el PC, sin consola ni visor:
 
    ```powershell
    python pruebas/ejecuta.py
@@ -82,6 +125,7 @@ Las pruebas usan un juego simulado y una escena geométrica generada con fórmul
 |---|---|
 | `psvr_probe` | Plugin de los tres juegos: fuentes, compresor para la GPU y pruebas. La app usa también algunos de sus archivos |
 | `quest_cadena` | App de la Quest y `ps4_imitada.py`, que imita a la PS4 desde el PC |
+| `lanzador` | App de la PS4 que abre y cierra los juegos |
 | `scripts` | Análisis de las medidas y generador del código de la GPU |
 | `pruebas` | Escena inventada y lanzador de las pruebas |
 
@@ -95,7 +139,7 @@ Desarrollado con ayuda de IA (Claude Code).
 
 ## Aviso legal
 
-- Proyecto independiente. **No está afiliado, patrocinado ni aprobado** por Sony, Meta, Electronic Arts, Lucasfilm, Bandai Namco ni Anthropic. PlayStation, PS4, PSVR, Meta Quest, Star Wars, Star Wars: Squadrons, Ace Combat y Farpoint son marcas de sus dueños y se citan solo para decir con qué funciona.
+- Proyecto independiente. **No está afiliado, patrocinado ni aprobado** por Sony, Meta, Electronic Arts, Lucasfilm, Bandai Namco, Hello Games ni Anthropic. PlayStation, PS4, PSVR, Meta Quest, Star Wars, Star Wars: Squadrons, Ace Combat, Farpoint y No Man's Sky son marcas de sus dueños y se citan solo para decir con qué funciona.
 - **No incluye material suyo:** ni juegos, ni imágenes del juego, ni firmware, ni bibliotecas o claves de la consola.
 - No sirve para obtener juegos ni para saltarse su protección. Necesitas tu consola y tu copia legítima.
 - Modificar una consola puede incumplir las condiciones de uso del fabricante y causar pérdida de datos o la suspensión de la cuenta. Lo haces bajo tu responsabilidad.

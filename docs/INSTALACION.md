@@ -7,9 +7,10 @@ Lee la guía entera antes de empezar. La primera vez se tarda alrededor de media
 | Necesitas | Detalle |
 |---|---|
 | Una PS4 con **GoldHEN** ya funcionando | Probado solo en una PS4 Slim con firmware 14.00. Este proyecto no explica cómo modificar la consola |
-| **Tu propia copia** de uno de los juegos | *Star Wars: Squadrons* **CUSA15089**, versión 1.10. *Ace Combat 7* **CUSA07202**, versión 1.00 |
+| **Tu propia copia** de uno de los juegos | *Star Wars: Squadrons* **CUSA15089**, versión 1.10. *Ace Combat 7* **CUSA07202**, versión 1.00. *Farpoint* **CUSA04508**, versión 1.00 (en pruebas) |
 | Unas **Meta Quest** con el modo de desarrollador activado | Probado solo en unas Quest 3S |
 | WiFi de 5 GHz | Lo mejor es la PS4 por cable al router y la Quest en la misma habitación que el router |
+| Una memoria USB en exFAT o FAT32 | Para instalar la app de la PS4 y copiar tu partida |
 | Un PC con Windows, solo para instalar | Con un programa de FTP, como [FileZilla](https://filezilla-project.org), y [SideQuest](https://sidequestvr.com) o `adb` |
 
 **Si tu juego es de otra región o de otra versión, no entrará en VR.** Verás el aviso «Versión no compatible» y el juego irá normal en la TV.
@@ -20,77 +21,82 @@ El identificador (CUSA…) y la versión están en la PS4: marca el juego, pulsa
 
 En la PS4: **Ajustes → Gestión de datos guardados de la aplicación**, y cópiala a una memoria USB. Hazlo antes de seguir. El juego puede cerrarse.
 
-## 3. Comprueba la descarga (recomendado)
+## 3. Descarga y descomprime
 
-En la carpeta donde descomprimiste el archivo, abre PowerShell y escribe:
+Baja `TwinFrameXR-v1.1.zip` de [Descargas](https://github.com/enacianceno/TwinFrameXR/releases/latest) y descomprímelo. Dentro hay:
 
-```powershell
-Get-FileHash -Algorithm SHA256 *.apk, ps4\data\GoldHEN\plugins\*.prx
-```
+| Archivo | Para qué |
+|---|---|
+| `TwinFrameXR.apk` | La app de la Quest |
+| `ps4/TwinFrameXR_lanzador.pkg` | La app de la PS4: abre y cierra los juegos desde la Quest |
+| `ps4/data` | Los plugins de los juegos |
+| `ps4/plugins_anadir.ini` | Las líneas para la lista de GoldHEN |
 
-Los códigos deben coincidir con los de `SHA256SUMS.txt`. Si alguno no coincide, no lo instales.
+Comprobarlo es opcional: `Get-FileHash -Algorithm SHA256 archivo` en PowerShell debe dar el mismo código que `SHA256SUMS.txt`.
 
-## 4. Copia los archivos a la PS4
+## 4. Instala la app en la PS4
 
-1. **Cierra el juego.** Enciende la PS4 y carga GoldHEN.
-2. En el menú de GoldHEN, activa el servidor FTP.
-3. En el PC, abre el programa de FTP y conéctate a la dirección de tu PS4, puerto **2121**, sin usuario ni contraseña. La dirección está en **Ajustes → Red → Ver estado de la conexión**.
-4. Copia estos archivos de la carpeta `ps4` de la descarga. Crea las carpetas que falten:
+1. Copia `TwinFrameXR_lanzador.pkg` a la raíz de la memoria USB y conéctala a la PS4.
+2. Enciende la PS4 y carga GoldHEN.
+3. En **Ajustes**, busca **Package Installer**. Según la versión de GoldHEN está en su propio menú o en **Debug Settings → Game**.
+4. Elige `TwinFrameXR_lanzador.pkg` y espera a que termine. Aparecerá **TwinFrameXR** entre tus juegos.
 
-| Juego | Archivo | Dónde va en la PS4 |
-|---|---|---|
-| Squadrons | `psvr_probe.prx` | `/data/GoldHEN/plugins/` |
-| Squadrons | `config.txt` (el de `data/psvrquest`) | `/data/psvrquest/` |
-| Ace Combat 7 | `psvr_ac7.prx` | `/data/GoldHEN/plugins/` |
-| Ace Combat 7 | `config.txt` (el de `data/psvrquest/ac7`) | `/data/psvrquest/ac7/` |
+Mientras está abierta, esta app usa los permisos de GoldHEN para poder abrir y cerrar juegos. No cambia nada de la consola.
 
-Copia solo lo del juego que tengas.
+## 5. Copia los plugins a la PS4
 
-## 5. Activa el plugin
+1. **Cierra el juego.** En el menú de GoldHEN, activa el servidor FTP.
+2. En el PC, abre el programa de FTP y conéctate a la dirección de tu PS4, puerto **2121**, sin usuario ni contraseña. La dirección está en **Ajustes → Red → Ver estado de la conexión**.
+3. Arrastra la carpeta **`data`** de la descarga a la **raíz** de la PS4 (`/`). Se mezcla con la que ya hay: no borra nada tuyo.
 
-**No sustituyas tu lista de plugins: añade lo nuevo al final.**
+No importa si no tienes todos los juegos: un plugin no hace nada si su juego no está en la lista del paso siguiente.
 
-1. Con el FTP, descarga `/data/GoldHEN/plugins.ini` a tu PC y guarda una copia sin tocar.
-2. Ábrelo con el Bloc de notas y añade al final las líneas de tu juego:
+## 6. Activa los plugins
+
+**No sustituyas tu lista: añade lo nuevo al final.**
+
+1. Con el FTP, entra en `/data/GoldHEN/`. Si hay un `plugins.ini`, descárgalo y guarda una copia sin tocar.
+2. Ábrelo con el Bloc de notas y pega al final las líneas de tus juegos. Están en `plugins_anadir.ini`:
 
    ```ini
    [CUSA15089]
    /data/GoldHEN/plugins/psvr_probe.prx
-   ```
 
-   ```ini
    [CUSA07202]
    /data/GoldHEN/plugins/psvr_ac7.prx
+
+   [CUSA04508]
+   /data/GoldHEN/plugins/psvr_farpoint.prx
    ```
 
-3. Guárdalo y súbelo al mismo sitio.
+3. Guárdalo y súbelo al mismo sitio. Si no existía, sube `plugins_anadir.ini` con el nombre `plugins.ini`.
 4. En el menú de GoldHEN, comprueba que **Plugin Settings → Enable Plugins Loader** está encendido.
 
-Si el archivo no existe en tu PS4, créalo con esas líneas.
-
-## 6. Instala la app en la Quest
+## 7. Instala la app en la Quest
 
 1. Conecta la Quest al PC por USB, póntela y acepta la depuración USB.
 2. Instala `TwinFrameXR.apk` con SideQuest («Install APK file from folder»), o con este comando:
 
    ```powershell
-   adb install TwinFrameXR.apk
+   adb install -r TwinFrameXR.apk
    ```
 
 3. En la Quest, la app está en la biblioteca, en **Orígenes desconocidos**.
 
 La PS4 se busca sola: no hay que escribir su dirección.
 
-## 7. Juega
+## 8. Juega
 
 1. Enciende la PS4 y **carga GoldHEN**. Hay que hacerlo cada vez que la consola se apaga del todo.
-2. Ponte la Quest y abre **TwinFrameXR** mirando al frente. Dirá «Buscando la PS4».
-3. Abre el juego en la PS4. En la TV sale «TwinFrameXR · Iniciando…».
-4. Según el juego:
-   - **Squadrons:** ve al menú principal y quédate ahí. La VR empieza en un minuto.
-   - **Ace Combat 7:** cuando salga «VR preparada», entra en el modo VR del juego. A los 20 segundos el juego pasa a 60 imágenes por segundo; si tu consola no llega, vuelve solo a 30.
+2. Abre **TwinFrameXR** en la PS4. Deja el DualShock 4 encendido.
+3. Ponte la Quest y abre **TwinFrameXR** mirando al frente. Verás tu habitación y las portadas de tus juegos.
+4. Apunta a un juego y aprieta el gatillo. Puede tardar un minuto en abrirse.
+5. Según el juego:
+   - **Squadrons:** entra solo. Si pide pulsar un botón, usa el DualShock 4. La VR empieza unos 10 segundos después de llegar al menú principal.
+   - **Ace Combat 7:** aparece el menú del juego en una pantalla grande. Muévete con los mandos y elige la VR. A los 20 segundos el juego pasa a 60 imágenes por segundo; si tu consola no llega, vuelve solo a 30.
+   - **Farpoint** (en pruebas): entra solo. La mano derecha apunta el arma y el gatillo dispara.
 
-Si no abres la app de la Quest, el juego va normal en la TV.
+También puedes abrir el juego desde el menú de la PS4, como siempre. Si no abres la app de la Quest, el juego va normal en la TV.
 
 ### Botones
 
@@ -118,14 +124,18 @@ En el menú de TwinFrameXR puedes:
 ### Terminar
 
 1. Abre el menú de TwinFrameXR y elige **Salir de la VR… → Sí, salir de la VR**.
-2. Espera al aviso «VR finalizada» en la TV.
-3. Cierra el juego con el botón PS.
+2. Vuelves a ver tu habitación, con el juego abierto delante. Elige **Cerrar el juego** y confirma. Guarda antes tu partida.
+3. Cuando se cierre, vuelven las portadas y puedes elegir otro.
 
 ## Si algo va mal
 
 | Qué pasa | Qué hacer |
 |---|---|
 | La Quest sigue en «Buscando la PS4» | Comprueba que las dos están en la misma red, que GoldHEN está cargado y que el juego está abierto |
+| «Abre TwinFrameXR en la PS4» | Abre la app en la consola y espera a que diga «Listo» |
+| «No pudo abrir el juego» | Carga GoldHEN, cierra y abre TwinFrameXR en la PS4. Si sigue igual, abre el juego desde el menú de la consola |
+| «Hay otro juego abierto» | Ciérralo y vuelve a elegir |
+| En Ace Combat 7 no aparece el menú en la Quest | Elige la VR mirando la TV: los mandos de la Quest funcionan igual |
 | No sale «TwinFrameXR · Iniciando…» | GoldHEN no está cargado, «Enable Plugins Loader» está apagado o faltan las líneas en `plugins.ini` |
 | «Versión no compatible» | Tu juego es de otra versión. No hay solución por ahora |
 | No entra en VR y no sale ningún error | Comprueba que `config.txt` está en su carpeta y contiene `spoof=1` |
@@ -136,15 +146,19 @@ En el menú de TwinFrameXR puedes:
 | `adb` dice que la firma no coincide | Tenías otra versión de la app con otra firma: desinstálala y vuelve a instalar |
 | El juego no abre bien | Apaga «Enable Plugins Loader» en GoldHEN y ábrelo otra vez |
 
-## Actualizar
+## Actualizar desde la 1.0
 
-Cierra el juego, sustituye el `.prx` de la PS4 por el nuevo e instala la app encima (`adb install -r TwinFrameXR.apk`). No hace falta tocar `plugins.ini`.
+1. Cierra el juego. Arrastra la carpeta `data` nueva a la PS4, como en el paso 5, y acepta sobrescribir.
+2. Instala la app de la PS4 (paso 4): es nueva en la 1.1.
+3. Instala la app de la Quest encima de la anterior (`adb install -r TwinFrameXR.apk`).
+
+`plugins.ini` solo hay que tocarlo si vas a añadir Farpoint. Actualiza las tres partes a la vez.
 
 ## Desinstalar
 
 1. Cierra el juego y vuelve a subir la copia de `plugins.ini` que guardaste. Si no la tienes, borra solo las líneas que añadiste.
-2. Borra `psvr_probe.prx` y `psvr_ac7.prx` de `/data/GoldHEN/plugins/`, y la carpeta `/data/psvrquest/`.
-3. Desinstala TwinFrameXR desde la Quest.
+2. Borra `psvr_probe.prx`, `psvr_ac7.prx` y `psvr_farpoint.prx` de `/data/GoldHEN/plugins/`, y la carpeta `/data/psvrquest/`.
+3. Borra TwinFrameXR de la PS4 como cualquier juego, y desinstálala de la Quest.
 
 El plugin no cambia el juego, tu partida ni el firmware.
 

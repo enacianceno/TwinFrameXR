@@ -619,3 +619,10 @@ l_rraro()
 # === PARTE 62: una racha del WiFi con 55 grados pedidos (ac7-0.12)
 #MAS38
 l_racha()
+
+# === PARTE 63: la imagen de la TV en la Quest antes de la VR (ac7-0.14)
+exec(open("test_tv.py", encoding="utf-8").read()); tv_bien()
+# === PARTE 64: la TV con perdidas, y el paso a la VR (ac7-0.14)
+exec(open("test_tv.py", encoding="utf-8").read()); tv_red()
+# === PARTE 65: la TV cuando no se puede encontrar, o la app es antigua (ac7-0.14)
+exec(open("test_tv.py", encoding="utf-8").read()); tv_no()

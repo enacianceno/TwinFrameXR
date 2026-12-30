@@ -54,6 +54,18 @@ Primera versión con descarga. Lleva el plugin 1.38 para Squadrons, el 0.12 para
 
 En los primeros 10 minutos de la partida de Squadrons la imagen fue más lenta, entre 15 y 29 por segundo. No se conoce la causa.
 
+## v1.1 (29-12-2026)
+
+Lleva los plugins 1.46 (Squadrons), 0.14 (Ace Combat 7) y 0.14 (Farpoint, en pruebas), la app de la Quest 1.49 y la app de la PS4 0.5, que es nueva.
+
+- **Portadas en la Quest**, sobre tu habitación: se elige el juego y se abre en la PS4. Las portadas se leen de tu consola; no van en la descarga.
+- **Cerrar el juego desde la Quest.** Probado en Squadrons y Ace Combat 7. En Farpoint aún no se ha comprobado.
+- **Ace Combat 7:** su menú se ve en la Quest antes de la VR, a 960x540 y unas 12 imágenes por segundo, y se maneja con los mandos.
+- **Squadrons:** la VR empieza a los 10 segundos, no al minuto.
+- **Farpoint:** primera descarga, en pruebas.
+
+En la prueba de Ace Combat 7, la imagen del menú se encontró en 0,6 segundos y tardó 42 ms de media en leerse. Ninguna de las 238 imágenes quedó a medias.
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
@@ -61,6 +73,8 @@ Se ha comprobado compilando cada versión desde este repositorio:
 - **App:** todo el contenido del paquete es idéntico, byte a byte, al que se instaló. Cambia la firma.
 - **Plugin:** el `.prx` es idéntico, byte a byte, al que se usó en T4d.
 - **v1.0:** los dos plugins son idénticos, byte a byte, a los compilados para la consola. La app tiene el mismo contenido que la instalada; cambia la firma.
+
+- **v1.1:** los tres plugins son idénticos, byte a byte, a los instalados. La app de la Quest tiene el mismo contenido y cambia la firma. El programa de la app de la PS4 es idéntico.
 
 Lo que sí se cambió, sin efecto en los compilados:
 

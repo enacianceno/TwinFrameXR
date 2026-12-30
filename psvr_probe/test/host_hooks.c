@@ -6,6 +6,13 @@
 #include <stdint.h>
 static uint64_t clock_us;
 static uint64_t vr_sim_addr(uint64_t x);   // las direcciones de Windows no caben en 46 bits
+#ifdef PARTIDA      // v1.45: el lanzador, simulado: aqui no hay ninguno
+#define LW_TEST
+struct lw_jail { int x; }; typedef struct { uint32_t size, user, opt; uint64_t crash; uint32_t check; } lw_param; static int lw_calls;
+static int64_t lw_gold(uint64_t c, void *d) { (void)c; (void)d; lw_calls++; return 0; } static void lw_say(const char *s, int32_t r) { (void)s; (void)r; } static int32_t lw_user(void) { return 1; } static int32_t sceLncUtilInitialize(void) { return 0; }
+static int32_t sceLncUtilGetAppId(const char *t) { (void)t; return -1; } static int32_t sceSystemServiceKillApp(uint32_t a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; } static int32_t sceLncUtilLaunchApp(const char *t, const char **a, lw_param *p) { (void)t; (void)a; (void)p; return 1; }
+static void sceKernelUsleep(unsigned);
+#endif
 #include "fakeplan.h"
 int _fltused;
 #define X __declspec(dllexport)
@@ -840,4 +847,12 @@ X void y_perm(int p) { y_prot = p; }
 X void y_cfg(const char *s) { iz_cfg(s); }
 X int32_t *y_vals(void) { return iz_c; }
 X void y_run(uint64_t c, float dt) { ((iz_tick_fn)(void *)(*(uint64_t **)c)[0x3e8 / 8])((void *)c, dt); }      // como el juego: por la lista de funciones del personaje
+#endif
+
+#if defined AC7 && defined PARTIDA && !defined FARPOINT      // ac7-0.14: la imagen de la TV antes de la VR
+X void tv_mem(uint64_t p, uint64_t n) { y_b = p; y_n = n; }      // por debajo de 2^40, como en la PS4
+typedef uint64_t (*tv_fn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+X uint64_t tv_sub(int slot, uint64_t n, uint64_t d, uint64_t z, uint64_t i) { return ((tv_fn)(void *)__atomic_load_n(&game[slot], __ATOMIC_SEQ_CST))(n, d, z, 0, 0, 0x55, i, 1); }
+X uint64_t tv_v(int i) { return i == 0 ? tv_ok : i == 1 ? tv_dead : i == 2 ? tv_try : i == 3 ? tv_bad : i == 4 ? tv_sent : i == 5 ? md_busy : i == 6 ? cad_flat_go : i == 7 ? cad_tv : tv_b[i & 7].addr; }
+X int tv_idx(const char *n) { for (int i = 0; i < HS_NFUNC; i++) if (mw_eq(n, hs_f[i].name)) return i; return -1; }
 #endif

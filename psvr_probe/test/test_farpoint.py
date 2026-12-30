@@ -155,7 +155,7 @@ toca(0x4000); mano(Q, R); a = arma(); check("al tocar un boton de la Quest, el a
 s.seg(.5); a = arma(); check("si se corta la mano, vuelve a la vista", cerca(a[1], v[3:]))
 toca(0x4000); mano(Q, R, 0); a = arma(); check("si la Quest no ve el mando, a la vista", cerca(a[1], v[3:]))
 mano(Q, R); a = arma(); mano((9, 0, 0, 1), R); mano(Q, (50., 0, 0)); mano(yp(0, 0), R, 1, 192 | 168 << 8 | 68 << 16 | 77 << 24); b = arma(); check("datos raros o de otro aparato: no cuentan", cerca(b[1], Q) and a[1] == b[1])
-check("la PS4 avisa a la app de que usa las dos manos", any(b[:4] == b"PQS1" and struct.unpack("<I", b[28:32])[0] == 3 for b in s.red))
+check("la PS4 avisa a la app de que usa las dos manos, de que juego es y de que sabe cerrarse", any(b[:4] == b"PQS1" and struct.unpack("<I", b[28:32])[0] == 0x307 for b in s.red))
 DS = d.q_ds(); [DS.__setitem__(i, 128) for i in range(4, 8)]; DS[76] = 1; OUT = s.m + 7800 * 8
 def lee(): assert s.c(612, 0x31, OUT) == 0; return s.r(OUT, "I")[0]
 toca(0x4000); x = lee(); check("el boton de la Quest llega al juego", x & 0x4000 != 0, hex(x)); PM = 613; s.V = s.w(7700, "2B", 90, 200); s.c(PM, 0x31, s.V); check("usando la Quest, el DualShock no vibra", d.q_vib() == 0, d.q_vib()); n = len(s.red); s.seg(.2); check("  y la Quest si", any(b[:4] == b"PQV1" and b[16:18] == bytes((90, 200)) for b in s.red[n:]))

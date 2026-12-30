@@ -53,8 +53,8 @@ $cflags = @('--target=x86_64-pc-freebsd12-elf','-fPIC','-funwind-tables','-O2','
             '-march=btver2','-mtune=btver2','-isysroot',$oo,'-isystem',"$oo\include","-I$sdk\include",'-Wno-c99-designator') + $defs
 Write-Host '[+] Compilando y enlazando'
 Run $clang ($cflags + @('-c', (Join-Path $root "psvr_probe\source\main.c"), '-o', "$out\main.o"))
-Run $lld @('-m','elf_x86_64','-pie','-e','_init','--script',"$oo\link.x",'--eh-frame-hdr',"-L$oo\lib","-L$b",
-           "$out\main.o",'-lGoldHEN_Hook','-lkernel','-lc','-o',"$out\$interno.elf")
+Run $lld (@('-m','elf_x86_64','-pie','-e','_init','--script',"$oo\link.x",'--eh-frame-hdr',"-L$oo\lib","-L$b",
+           "$out\main.o",'-lGoldHEN_Hook','-lkernel','-lc') + $(if ($Partida) { @('-lSceSystemService','-lSceLncUtil') } else { @() }) + @('-o',"$out\$interno.elf"))
 # con nombres relativos: la herramienta guarda dentro del plugin la ruta que recibe
 Push-Location $out; try { Run "$oo\bin\windows\create-fself.exe" @("-in=$interno.elf","-out=$interno.oelf","-lib=$interno.prx",'--paid','0x3800000000000011') } finally { Pop-Location }
 if ($name -ne $interno) { Rename-Item "$out\$interno.prx" "$name.prx"; Rename-Item "$out\$interno.oelf" "$name.oelf" }

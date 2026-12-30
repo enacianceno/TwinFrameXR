@@ -83,12 +83,24 @@ static volatile uint32_t cad_ear, cad_deaf, cad_late_us, cad_late_pk; static vol
 static void cad_again(const cad_nack_pkt *p, uint32_t ip, uint64_t t);
 static bool pm_take(const cad_pad_pkt *p, uint32_t ip, uint64_t t);      // mando_ps4.h
 // v1.37: en que punto esta el plugin, para que la app lo diga. Lo ponen fakeplan.h y main.c.
+#ifdef PARTIDA
+#include "despierta.h"
+#ifdef FARPOINT
+#define CAD_RSV (CAD_S_WAKE | CAD_S_GAME(2) | CAD_S_HAND | CAD_S_HAND2)
+#elif defined AC7
+#define CAD_RSV (CAD_S_WAKE | CAD_S_GAME(1))
+#else
+#define CAD_RSV (CAD_S_WAKE | CAD_S_GAME(0))
+#endif
+#else
+#define CAD_RSV 0
+#endif
 static volatile uint32_t cad_code, cad_wait_s, cad_vr_s, cad_find_n;
 static bool cad_status(uint32_t ip, uint16_t port)
 {
-    static uint32_t seq; cad_stat_pkt o = { CAD_MAGIC_S, __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED), CAD_KEY, CAD_VER, (uint8_t)cad_code, (uint8_t)gl_spread, cad_vr_s, cad_wait_s, 0 };
+    static uint32_t seq; cad_stat_pkt o = { CAD_MAGIC_S, __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED), CAD_KEY, CAD_VER, (uint8_t)cad_code, (uint8_t)gl_spread, cad_vr_s, cad_wait_s, CAD_RSV };
 #ifdef FARPOINT
-    o.rsv = CAD_S_HAND | CAD_S_HAND2;
+    o.rsv |= CAD_S_HAND | CAD_S_HAND2;
 #endif
     return cad.send && cad.send(&o, sizeof o, ip, port) >= 0;
 }
@@ -119,9 +131,15 @@ static void cad_listen(void)
         int32_t n = cad.recv(&b, sizeof b, &ip, &port); if (n < 0) break;
         cad_head_pkt p = b.h; const cad_pad_pkt *pad = NULL; if (n == (int32_t)sizeof b && p.magic == CAD_MAGIC_H) { pad = &b.p; n = (int32_t)sizeof p; }      // cabeza y mandos juntos
         if (n == (int32_t)sizeof(cad_find_pkt) && p.magic == CAD_MAGIC_D) { cad_find((const cad_find_pkt *)&b, ip, port, t); continue; }
+#if defined PARTIDA && !defined AC7
+        if (lw_take(&b, n, ip)) continue;
+#endif
         if (n == (int32_t)sizeof(cad_pad_pkt) && p.magic == CAD_MAGIC_M) { pm_take((const cad_pad_pkt *)&b, ip, t); continue; }
 #ifdef FARPOINT
         if (n == (int32_t)sizeof(cad_hand_pkt) && p.magic == CAD_MAGIC_C) { hd_take((const cad_hand_pkt *)&b, ip, t); continue; }
+#endif
+#if defined PARTIDA && defined AC7
+        if (lw_take(&b, n, ip)) continue;
 #endif
         if (n == (int32_t)sizeof p && p.magic == CAD_MAGIC_N) { cad_again((const cad_nack_pkt *)&b, ip, t); continue; }
         if (pad && pad->magic != CAD_MAGIC_M) { cad_rx_bad++; continue; }
@@ -256,7 +274,15 @@ static uint32_t cad_skew;      // imagenes de «Cargando» enviadas entre medias
 #else
 #define CAD_SKEW 0u
 #endif
-static uint32_t cad_flat_n, cad_flat_ab;
+static uint32_t cad_flat_n, cad_flat_ab; 
+#ifdef CAD_TV
+#define CAD_NZ1 cad_g.nz != 1 ||
+static volatile uint32_t cad_tv;      // se esta mandando la imagen de la TV (tv.h)
+#else
+#define cad_tv 0
+#define CAD_NZ1
+#endif
+static uint32_t cad_lo[2], cad_hi[2], cad_off[2];      // cad_off: donde empieza la ventana, si no es al principio de la direccion
 static bool cad_is_flat(bool two, const vr_tex *a) { return !two && hs_faking() && vr_real_first && a->w >= 1280 && a->w <= 1920 && a->h >= 720 && a->h <= 1080 && a->dfmt == 10 && a->tile == 10 && a->pitch >= a->w && a->pitch <= 2048 && !(a->pitch & 127) && !(a->addr & 255); }
 static bool cad_flat_on(void) { return cad_flat_go != 0; }
 static void cad_flat_frame(uint64_t t, uint32_t n, const vr_tex *a, uint32_t w3)
@@ -266,7 +292,10 @@ static void cad_flat_frame(uint64_t t, uint32_t n, const vr_tex *a, uint32_t w3)
     if (!cad_level_now || !cad.send || !cad_alive(t) || n - cad_last_n < 4 || cad_st != CD_IDLE || __atomic_load_n(&cad_sending, __ATOMIC_ACQUIRE)) return;
     if (!cad_known(a->addr, (uint64_t)a->pitch * ((a->h + 63) & ~63u) * 4)) { cad_badtex++; return; }
     if (!cad_flip()) return;
-    if ((cad_g.level != CAD_FLAT || cad_g.w != a->w || cad_g.h != a->h) && !cad_make(&cad_g, CAD_FLAT, a->w, a->h, uv)) { cad_g.level = 0; cad_badtex++; return; }
+    if ((cad_g.level != CAD_FLAT || CAD_NZ1 cad_g.w != a->w || cad_g.h != a->h) && !cad_make(&cad_g, CAD_FLAT, a->w, a->h, uv)) { cad_g.level = 0; cad_badtex++; return; }
+#ifdef CAD_TV
+    cad_lo[0] = cad_hi[0] = cad_off[0] = 0; cad_sl[cad_cur].u.on = 0;
+#endif
     cad_last_n = n; cad_src[0] = cad_src[1] = a->addr; cad_pitch = a->pitch; cad_swap = (w3 & 7) == 6; cad_t0 = cad_sl[cad_cur].t0 = t; cad_flat_n++;
     cad_h.magic = CAD_MAGIC_F; cad_h.key = CAD_KEY; cad_h.frame = n + CAD_SKEW; cad_h.level = CAD_FLAT; cad_h.state = 1; cad_h.w = (uint16_t)a->w; cad_h.h = (uint16_t)a->h;
     for (int i = 0; i < 8; i++) cad_h.uv[i] = uv[i];
@@ -280,7 +309,6 @@ static uint32_t gl_gate(uint32_t l, uint64_t a, uint64_t b, uint32_t pitch, uint
 static bool gl_off(void);
 #endif
 static void gl_turn(uint64_t t); static bool gl_start(cad_slot *s, uint64_t t, uint64_t a, uint64_t b, uint32_t w3); static bool gl_work(void); static bool gl_ready(void); static void gl_summary(void); static void gl_tick(uint64_t t);      // gpulec.h
-static uint32_t cad_lo[2], cad_hi[2], cad_off[2];      // cad_off: donde empieza la ventana, si no es al principio de la direccion
 #ifdef AC7
 // Los dos ojos en una textura, lado a lado (AC7_vr1: 2112x1188; AC7_vr3, en la mision: 1920x1080). Cada ojo pasa a ser su mitad, con sus propias coordenadas:
 // la direccion no cambia; la GPU lee la textura entera y el procesador suma el principio de la mitad (cad_off). Vale para cualquier ancho.
@@ -483,12 +511,12 @@ static uint32_t cad_worker(void)
 {
     if (hs_since(hs.now_us(), cad_heard) > 3000) cad_listen();
     if (gl_work()) return 0;
-    if (__atomic_load_n(&cad_st, __ATOMIC_ACQUIRE) != CD_WORK) return cad_level_now && hs_faking() ? cad_level_now > CAD_LEVELS ? 200 : 300 : 5000;
+    if (__atomic_load_n(&cad_st, __ATOMIC_ACQUIRE) != CD_WORK) return (cad_level_now || cad_tv) && hs_faking() ? cad_level_now > CAD_LEVELS ? 200 : 300 : 5000;
     uint32_t i = __atomic_fetch_add(&cad_next, 1, __ATOMIC_SEQ_CST), total = cad_g.nrows;
     if (i >= total) return 300;
     __atomic_add_fetch(&md_busy, 1, __ATOMIC_SEQ_CST);
     if (!cad_abort) {
-        if (!__atomic_load_n(cad_g.level == CAD_FLAT ? &cad_flat_go : &md_go, __ATOMIC_SEQ_CST) || hs_since(hs.now_us(), cad_t0) > CAD_LIMIT) cad_abort = 1; else cad_line(&cad_g.row[i]);
+        if (!__atomic_load_n(cad_g.level == CAD_FLAT ? &cad_flat_go : &md_go, __ATOMIC_SEQ_CST) || hs_since(hs.now_us(), cad_t0) > (cad_tv && cad_g.level == CAD_FLAT ? 78000ull : CAD_LIMIT)) cad_abort = 1; else cad_line(&cad_g.row[i]);
     }
     __atomic_sub_fetch(&md_busy, 1, __ATOMIC_SEQ_CST);
     if (__atomic_add_fetch(&cad_rows_done, 1, __ATOMIC_SEQ_CST) < total) return 0;
@@ -555,7 +583,7 @@ static void cad_loading(uint64_t t); static void es_tick(uint64_t t, uint32_t im
 #ifndef FARPOINT
 static void rt_tick(uint64_t t, uint32_t img);
 #endif
-static uint32_t fl_images(void);
+static uint32_t fl_images(void); static void tv_tick(uint64_t t); static void tv_summary(void);
 #endif
 #define CAD_FORGET_US 1800000000ull        // v1.37: media hora sin bajadas y se olvidan las de antes; en una partida larga un mal rato no fija el nivel para siempre
 #ifdef AC7
@@ -571,6 +599,9 @@ static void cad_tick(uint64_t t)
 {
     static int prev = -1; static uint64_t chk, good, hold = 10000000; static uint64_t r0, fu0; static uint32_t g0, l0, a0, n0, i0, fn0, fk, want, cap = CAD_START, bad, slow, p0, fail5, drag, latn, downs, qhi, gtop = CAD_RANKS; static uint8_t falls[CAD_RANKS + 1]; static uint64_t fsum, latsum, fs7, la7, qat, moved, calm_at;
 #ifdef AC7
+#if defined PARTIDA && !defined FARPOINT
+    tv_tick(t);
+#endif
     cad_loading(t); es_tick(t, fl_images());
 #ifndef FARPOINT
     rt_tick(t, fl_images());
@@ -690,6 +721,9 @@ static void cad_summary(void)
 {
     gl_summary();
 #ifdef PARTIDA
+#if defined AC7 && !defined FARPOINT
+    tv_summary();
+#endif
     static const cad_lv zero; for (uint32_t i = 1; i <= CAD_RANKS; i++) if (cad_m[i].n) { hs_txt x; x.n = 0; tx_s(&x, "    "); cad_lv_text(&x, i, &cad_m[i], &zero); x.b[x.n] = 0; mw_s(x.b); }
     for (uint32_t m = 0; m < 2; m++) for (uint32_t i = 1; i <= CAD_RANKS; i++) if (cad_spm[m][i].n) { hs_txt x; x.n = 0; tx_s(&x, "    "); cad_sp_text(&x, m, i); x.b[x.n] = 0; mw_s(x.b); }
     mw_s("    aviso_temprano="); mw_u(cad_early); mw_s(" busquedas_contestadas="); mw_u(cad_find_n); mw_s(" espera_para_subir_s="); mw_u(cad_calm / 1000000); mw_c('\n');

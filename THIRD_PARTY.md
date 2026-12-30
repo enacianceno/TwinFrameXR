@@ -26,6 +26,15 @@ Apache-2.0 es compatible con la versión 3 de la GPL, pero **no** con la 2.
 
 Quien reparta compilados debe acompañarlos de los avisos y textos de estas licencias. La descarga los lleva en `LICENCIAS.txt`.
 
+## Acaba dentro de la app de la PS4 (`TwinFrameXR_lanzador.pkg`)
+
+| Componente | Licencia | Con GPLv3 | Qué se usa |
+|---|---|---|---|
+| [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) | GPL-3.0 | Compatible | Cabeceras, enlace y los módulos libres `libc.prx`, `libSceFios2.prx` y `right.sprx` que trae para programas propios |
+| [musl](https://github.com/OpenOrbis/musl) (la de OpenOrbis) | MIT | Compatible | Biblioteca de C |
+
+Esos tres módulos los hizo OpenOrbis; no son los de Sony.
+
 ## Herramientas para compilar y probar (no se reparten)
 
 | Herramienta | Licencia |

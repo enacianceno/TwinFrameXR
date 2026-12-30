@@ -32,6 +32,7 @@ X void m_new() { new (mp) Pad(); new (mv) Vib(); }
 X int m_step(const PadRaw *r, uint64_t t, int live, int en, void *out) { Pad &q = *(Pad *)mp; q.step(*r, t, live, en, (cad_pad_pkt *)out); return (int)q.nav | q.open << 8; }
 static PadLost ml; X void l_new() { ml = PadLost(); }
 X int l_step(const PadRaw *r, int on, uint64_t t, int live) { const bool c[2] = { (on & 1) != 0, (on & 2) != 0 }; return ml.step(c, *r, t, live); }
+static Before mbf; X void bf_new() { mbf = Before(); } X int bf_step(int ready, int live, uint64_t t) { return mbf.step(ready, live, t); }
 X void m_close() { ((Pad *)mp)->close(); }
 X int m_vput(const uint8_t *b, int32_t n, uint64_t t) { return ((Vib *)mv)->put(b, n, t); }
 X float m_amp(int h, uint64_t t) { return ((Vib *)mv)->amp(h, t); }

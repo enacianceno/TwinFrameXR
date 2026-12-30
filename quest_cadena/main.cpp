@@ -29,6 +29,8 @@
 #include "altavoz.h"
 #include "mandos.h"
 #include "busca.h"
+#include "lanza.h"
+#include <algorithm>
 #include <aaudio/AAudio.h>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "PS4QuestVR", __VA_ARGS__)
 #define XC(x) do { XrResult r_ = (x); if (XR_FAILED(r_)) LOG("ERROR %d en %s", (int)r_, #x); } while (0)
@@ -55,10 +57,14 @@ static void sp_close() { if (g_au) { AAudioStream_requestStop(g_au); AAudioStrea
 // --- red ---
 static Vib g_vib; static rx_state g_rx; static rx_img *g_new, *g_draw, *g_tmp; static bool g_fresh; static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static int g_sock = -1; static std::atomic<bool> g_run{true}; static std::atomic<uint64_t> g_last_rx{0};
+static Launch g_lz;      // con g_mx
+#include "portadas.h"
 static Search g_se; static char g_ipf[512];                                     // solo del hilo de red
+static bool g_asking = false;      // preguntando si cerrar el juego: B es "no"
+static Closer g_cl; static std::atomic<bool> g_wake{false}; static std::atomic<uint32_t> g_rsv{0}; static std::atomic<int> g_picked{-1};      // g_cl: con g_mx. g_wake: el plugin sabe despertar el lanzador
 static std::atomic<uint32_t> g_peer{0}, g_code{0}, g_wait{0}, g_played{0}, g_spread{0}; static std::atomic<bool> g_net{false}, g_met{false}, g_hand{false}, g_hand2{false};      // direccion de la PS4 y lo que cuenta de si misma
 static struct { cad_both_pkt b; uint32_t n; uint64_t at; } g_copy;              // con g_mx: lo ultimo enviado, para repetirlo 4 ms despues por si se perdio
-static void net_to(uint32_t ip, const void *p, size_t n) { if (!ip) return; sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(CAD_PORT); a.sin_addr.s_addr = ip; sendto(g_sock, p, n, 0, (sockaddr *)&a, sizeof a); }
+static void net_to(uint32_t ip, const void *p, size_t n, uint16_t port = CAD_PORT) { if (!ip) return; sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = ip; sendto(g_sock, p, n, 0, (sockaddr *)&a, sizeof a); }
 static void net_mine()                                                          // la red en la que esta la Quest: direccion y mascara
 {
     ifaddrs *l = nullptr; uint32_t me = 0, mask = 0; if (getifaddrs(&l)) return;
@@ -73,6 +79,13 @@ static void net_find(uint64_t t)                                                
     static uint64_t mine = 0; static uint32_t seq = 0; uint32_t o[3]; const uint64_t l = g_last_rx; const bool quiet = !l || t - l > 3000000;
     if (quiet && t - mine > 5000000) { mine = t; net_mine(); }
     int k = g_se.tick(t, quiet, o); cad_find_pkt f{ CAD_MAGIC_D, ++seq, CAD_KEY, CAD_VER, 0 }; for (int i = 0; i < k; i++) net_to(o[i], &f, sizeof f);
+    // El lanzador de la PS4 (v1.42): mientras no hay juego se le pregunta dos veces por segundo. Con el juego en marcha, nada.
+    lz_ask_pkt q; pthread_mutex_lock(&g_mx); if (g_lz.game >= 0 && (g_lz.st == GS_OPENING || g_lz.st == GS_OPENED)) g_picked = g_lz.game; if (!quiet && g_lz.st != GS_SEARCH) g_lz.done(); const uint32_t lip = g_lz.up(t) ? g_lz.ip : 0; const bool ask = quiet && g_lz.step(t, &q), go = ask && q.cmd == LZ_LAUNCH; pthread_mutex_unlock(&g_mx);
+    { lz_ask_pkt c; pthread_mutex_lock(&g_mx); const int w = g_cl.step(t, &c); pthread_mutex_unlock(&g_mx); const uint32_t to = g_peer ? (uint32_t)g_peer : lip; if (w) net_to(to, &c, sizeof c, w == 2 ? CAD_PORT : LZ_PORT); }
+    if (ask && lip) net_to(lip, &q, sizeof q, LZ_PORT);
+    if (!lip && k > 0) { if (!ask) { q = {}; q.magic = LZ_MAGIC_Q; q.key = LZ_KEY; } if (!go) for (int i = 0; i < k; i++) net_to(o[i], &q, sizeof q, LZ_PORT); }
+    if (lip && quiet && g_se.saved != lip) { g_se.saved = g_se.peer = lip; g_se.fresh = true; }      // la PS4 del lanzador es la del juego: asi se encuentra a la primera
+    g_cv.ip = lip ? lip : g_se.saved;
     if (g_se.fresh) { g_se.fresh = false; char s[32]; in_addr a{ g_se.saved }; inet_ntop(AF_INET, &a, s, sizeof s); if (FILE *h = fopen(g_ipf, "w")) { fprintf(h, "%s\n", s); fclose(h); } LOG("PS4 encontrada en otra direccion: guardada"); }
 }
 static void *net_loop(void *)
@@ -83,8 +96,9 @@ static void *net_loop(void *)
         net_find(t);
         { cad_both_pkt c; uint32_t cn = 0; pthread_mutex_lock(&g_mx); if (g_copy.n && t >= g_copy.at) { c = g_copy.b; cn = g_copy.n; g_copy.n = 0; } pthread_mutex_unlock(&g_mx); if (cn) net_to(g_peer, &c, cn); }
         if (n > 0) { const uint64_t l0 = g_last_rx; if (g_se.put(b, (int32_t)n, a.sin_addr.s_addr, t, !l0 || t - l0 > 3000000)) {
-            if (a.sin_addr.s_addr == g_se.peer) { g_peer = g_se.peer; g_last_rx = t; g_met = true; g_code = g_se.st.state; g_wait = g_se.st.wait_s; g_played = g_se.st.vr_s; g_spread = g_se.st.spread; g_hand2 = (g_se.st.rsv & CAD_S_HAND2) != 0; g_hand = (g_se.st.rsv & CAD_S_HAND) != 0; }
+            if (a.sin_addr.s_addr == g_se.peer) { g_peer = g_se.peer; g_last_rx = t; g_met = true; g_code = g_se.st.state; g_wait = g_se.st.wait_s; g_played = g_se.st.vr_s; g_spread = g_se.st.spread; g_rsv = g_se.st.rsv; g_wake = (g_se.st.rsv & CAD_S_WAKE) != 0; g_hand2 = (g_se.st.rsv & CAD_S_HAND2) != 0; g_hand = (g_se.st.rsv & CAD_S_HAND) != 0; }
             continue; } }
+        if (n > 0 && Launch::mine(b, (int32_t)n, a.sin_addr.s_addr)) { pthread_mutex_lock(&g_mx); g_lz.put(b, a.sin_addr.s_addr, t); if (a.sin_addr.s_addr == g_peer || !g_peer) g_cl.put(b, t); pthread_mutex_unlock(&g_mx); continue; }
         if (n >= 0 && a.sin_addr.s_addr != g_peer) continue;
         if (n > 0 && g_sp.put(b, (int32_t)n, (int64_t)t)) { g_last_rx = t; continue; }
         pthread_mutex_lock(&g_mx); if (n > 0 && g_vib.put(b, (int32_t)n, t)) { g_last_rx = t; n = 0; }
@@ -217,6 +231,7 @@ static XrVector3f turn(const float *q, float x)     // x metros a la derecha, gi
 
 #include "pantallas.h"
 #include "area.h"
+#include "galeria.h"
 #define FL_W 1280
 #define FL_H 720
 struct Flat { XrSwapchain sc{}; std::vector<XrSwapchainImageOpenGLESKHR> im; bool ok = false, placed = false, full = false; XrPosef at{{0, 0, 0, 1}, {0, 0, -2.6f}}; };
@@ -230,7 +245,9 @@ static void fl_draw(Flat &p, const rx_img *f)
     uint32_t i = 0; XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, 100000000}; if (XR_FAILED(xrAcquireSwapchainImage(p.sc, nullptr, &i))) { p.ok = false; return; }
     if (xrWaitSwapchainImage(p.sc, &wi) != XR_SUCCESS) { p.ok = false; return; }
     const cad_zone *q = &f->g.z[0]; glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p.im[i].image, 0); glViewport(0, 0, FL_W, FL_H); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST);
-    glUseProgram(g_flat); glUniform4f(f_r, 0, 1, 1, 0); glUniform4f(f_k, (float)q->nx / RX_W, (float)q->ny / RX_H, (q->nx - .5f) / RX_W, (q->ny - .5f) / RX_H); glUniform1f(f_sh, g_sharp ? 1.f : 0.f); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, g_tex[0][0]); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glUseProgram(g_flat); glUniform4f(f_k, (float)q->nx / RX_W, (float)q->ny / RX_H, (q->nx - .5f) / RX_W, (q->ny - .5f) / RX_H); glUniform1f(f_sh, g_sharp ? 1.f : 0.f); glActiveTexture(GL_TEXTURE0);
+    if (!cad_is_tv(&f->g)) { glUniform4f(f_r, 0, 1, 1, 0); glBindTexture(GL_TEXTURE_2D, g_tex[0][0]); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }
+    else for (int e = 0; e < 2; e++) for (int z = 0; z < 2; z++) { glUniform4f(f_r, e * .5f, 1 - z * .5f, e * .5f + .5f, .5f - z * .5f); glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }      // la TV antes de la VR (v1.49): cuatro partes
     XC(xrReleaseSwapchainImage(p.sc, nullptr)); p.full = true;
 }
 static void fl_layer(Flat &p, const rx_img *f, const float *hq, XrVector3f head, XrSpace sp, XrCompositionLayerQuad &q)      // derecha y quieta delante de donde se miraba al empezar la carga
@@ -250,7 +267,7 @@ static void ar_open(Mesh &m, XrSession s)
     XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, 100000000}; if (XR_FAILED(xrAcquireSwapchainImage(m.sc, nullptr, &i)) || xrWaitSwapchainImage(m.sc, &wi) != XR_SUCCESS) return;
     glBindTexture(GL_TEXTURE_2D, im[i].image); glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, AR_N * 4, AR_N * 2, GL_RGBA, GL_UNSIGNED_BYTE, px.data()); glBindTexture(GL_TEXTURE_2D, 0); m.ok = XR_SUCCEEDED(xrReleaseSwapchainImage(m.sc, nullptr));
 }
-struct Xr { bool full = false;      /* con el menu de Meta abierto los mandos dejan de contar: no es que se hayan ido */ XrAction aim{}, aim2{}; XrSpace hand{}, hand2{}; XrInstance in{}; XrSystemId sys{}; XrSession s{}; XrSpace local{}, view{}, stage{}; XrSwapchain sc[2]{}; std::vector<XrSwapchainImageOpenGLESKHR> im[2]; int w = 1152, h = 1296, W = 1152, H = 1296; bool on = false, focus = false; XrActionSet as{}; XrAction ac[15]{}; bool ready = false, over = false; XrTime moved = 0; };
+struct Xr { bool full = false;      /* con el menu de Meta abierto los mandos dejan de contar: no es que se hayan ido */ XrAction aim{}, aim2{}; XrSpace hand{}, hand2{}; XrInstance in{}; XrSystemId sys{}; XrSession s{}; XrSpace local{}, view{}, stage{}; XrSwapchain sc[2]{}; std::vector<XrSwapchainImageOpenGLESKHR> im[2]; int w = 1152, h = 1296, W = 1152, H = 1296; bool on = false, focus = false; XrActionSet as{}; XrAction ac[15]{}; bool ready = false, over = false; XrTime moved = 0; bool room = false;      /* la Quest sabe ensenar la habitacion detras */ };
 static bool xr_init(android_app *app, Xr &x, EGLDisplay &dp, EGLContext &cx, EGLConfig &cf)
 {
     PFN_xrInitializeLoaderKHR il = nullptr; xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", (PFN_xrVoidFunction *)&il);
@@ -263,6 +280,7 @@ static bool xr_init(android_app *app, Xr &x, EGLDisplay &dp, EGLContext &cx, EGL
     snprintf(ic.applicationInfo.applicationName, sizeof ic.applicationInfo.applicationName, "TwinFrameXR"); ic.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0); ic.enabledExtensionCount = ne; ic.enabledExtensionNames = en;
     XrResult r = xrCreateInstance(&ic, &x.in); if (XR_FAILED(r)) { LOG("xrCreateInstance %d", (int)r); return false; }
     XrSystemGetInfo sg{XR_TYPE_SYSTEM_GET_INFO, nullptr, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY}; if (XR_FAILED(r = xrGetSystem(x.in, &sg, &x.sys))) { LOG("xrGetSystem %d", (int)r); return false; }
+    { uint32_t k = 0; XrEnvironmentBlendMode bm[8]; if (XR_SUCCEEDED(xrEnumerateEnvironmentBlendModes(x.in, x.sys, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 8, &k, bm))) for (uint32_t i = 0; i < k; i++) x.room |= bm[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND; LOG("habitacion detras: %d", x.room); }      // como en DepthSurfXR: sin capas de camara, solo la mezcla
     dp = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(dp, nullptr, nullptr); EGLint c = 0; const EGLint ca[] = { EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE };
     eglChooseConfig(dp, ca, &cf, 1, &c); const EGLint xa[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE }, pa[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE }; cx = eglCreateContext(dp, cf, EGL_NO_CONTEXT, xa);
     EGLSurface pb = eglCreatePbufferSurface(dp, cf, pa); if (!c || !eglMakeCurrent(dp, pb, pb, cx)) { LOG("EGL %x", eglGetError()); return false; }
@@ -337,10 +355,10 @@ void android_main(android_app *app)
     g_new = new rx_img(); g_draw = new rx_img(); g_tmp = new rx_img();
     const char *dir = app->activity->externalDataPath; Xr x; EGLDisplay dp; EGLContext cx; EGLConfig cf{};
     app->onAppCmd = [](android_app *, int32_t) {};
-    wifi_fast(app);
+    wifi_fast(app); snprintf(g_cv.dir, sizeof g_cv.dir, "%s", app->activity->internalDataPath);
     if (!net_open(app->activity->internalDataPath)) LOG("ERROR de red");
     if (!xr_init(app, x, dp, cx, cf)) { LOG("ERROR al iniciar"); ANativeActivity_finish(app->activity); return; }
-    gl_init();
+    gl_init(); static GalGl gg; gg_open(gg); static Gallery gal; { pthread_t h; if (pthread_create(&h, nullptr, cv_loop, nullptr)) LOG("ERROR hilo de portadas"); }
     Panel pan; if (!pn_open(pan, x.s, app->activity->assetManager)) LOG("panel: no disponible"); bool shows = false; uint64_t sp_try = 0; Flat fl; fl_open(fl, x.s); if (!fl.ok) LOG("pantalla plana: no disponible"); Mesh mesh; if (x.stage) ar_open(mesh, x.s); if (!mesh.ok) LOG("malla del area: no disponible"); static Center mid;      // la red ya esta en marcha: la presentacion no retrasa la conexion
     char p[512]; snprintf(p, sizeof p, "%s/medida_%ld.csv", dir ? dir : "/sdcard", (long)time(nullptr)); FILE *csv = fopen(p, "w"); LOG("medida: %s", csv ? p : "NO");
     if (csv) fprintf(csv, "ms,fotograma,cabeza,retraso_ms,nivel,lectura_us,envio_us,juego_us,paquetes,esperados,perdidos_total,recibidos_total,giro_corregido_grados,rellenos,repetidos_total,tarde_total,sin_ensenar_total,realce,refrescos_perdidos,sonido_ms,sonido_huecos,sonido_modo,repartido,cola_us,bordes_guardados,pos_x,pos_y,pos_z\n");
@@ -351,10 +369,11 @@ void android_main(android_app *app)
         XrFrameState fs{XR_TYPE_FRAME_STATE}; if (XR_FAILED(xrWaitFrame(x.s, nullptr, &fs))) continue; xrBeginFrame(x.s, nullptr);
         uint64_t t = now_us(); XrTime show = fs.predictedDisplayTime;     // mismo reloj que CLOCK_MONOTONIC, en nanosegundos
         // Con imagen del juego, los mandos son de la PS4 y lo nuestro esta en el menu. Sin imagen: A o X, 2 s, salir de la VR (pregunta antes); B o Y, Acerca de.
-        static Pad pad; static Menu mn; static Tester te; static bool auto_ = [&] { snprintf(p, sizeof p, "%s/probar.txt", app->activity->internalDataPath); return access(p, F_OK) == 0; }(); static bool bwas = false, awas = false; PadRaw in = ac_read(x); cad_pad_pkt pk; bool mopen = pad.open, recenter = false; mn.sharp = g_sharp;
+        static Pad pad; static Before bf; static bool pre = false; const bool play = shows || pre;      // pre: el juego espera en la TV y los mandos ya valen (v1.48)
+        static Menu mn; static Tester te; static bool auto_ = [&] { snprintf(p, sizeof p, "%s/probar.txt", app->activity->internalDataPath); return access(p, F_OK) == 0; }(); static bool bwas = false, awas = false; PadRaw in = ac_read(x); cad_pad_pkt pk; bool mopen = pad.open, recenter = false; mn.sharp = g_sharp;
         static bool move_ = [&] { snprintf(p, sizeof p, "%s/sin_movimiento.txt", app->activity->internalDataPath); return mn.move = access(p, F_OK) != 0; }();
         static bool rest_ = [&] { snprintf(p, sizeof p, "%s/sin_descanso.txt", app->activity->internalDataPath); return mn.rest = access(p, F_OK) != 0; }();
-        pad.step(in, t, shows && x.focus, mn.pads, &pk); if (pad.open && !mopen) { mn.start(); te.on = false; pan.placed = false; LOG("menu"); }
+        pad.step(in, t, play && x.focus, mn.pads, &pk); if (pad.open && !mopen) { mn.start(); te.on = false; pan.placed = false; LOG("menu"); }
         if (auto_ && shows) { auto_ = false; te = Tester(); te.on = true; pan.placed = false; }      // probar.txt: la prueba de los mandos sale sola con la primera imagen
         if (te.on) { uint32_t o = te.now; te.put(pk); if (te.now != o) LOG("prueba: envia %06x, detectados %d de 20", te.now, te.count()); }
         if (pad.open && pad.nav) {
@@ -368,9 +387,9 @@ void android_main(android_app *app)
         if (mn.move != move_) { move_ = mn.move; snprintf(p, sizeof p, "%s/sin_movimiento.txt", app->activity->internalDataPath); if (move_) unlink(p); else if (FILE *h = fopen(p, "w")) fclose(h); LOG("mover la cabeza: %d", move_); }
         g_sharp = mn.sharp; const uint32_t want = mn.want; const int smode = mn.sound; const bool ax = in.a || in.x, by = in.b || in.y;
         // Preguntas sin imagen: quitar el seguro (A y otra vez A) o salir de la VR (A 2 s y otra vez A). Se borran solas a los 15 s.
-        static uint64_t ask = 0, rearm_until = 0; const uint32_t code = t - g_last_rx < 3000000 ? (uint32_t)g_code : 0; const bool quest = !shows && pan.page == 1 && (code == CS_LOCK || code == CS_VR);
+        static uint64_t ask = 0, rearm_until = 0; const uint32_t code = ago(t, g_last_rx) < 3000000 ? (uint32_t)g_code : 0; const bool quest = !play && pan.page == 1 && (code == CS_LOCK || code == CS_VR);
         if (!quest || t > ask + 15000000) ask = 0;
-        if (shows) hold = 0;
+        if (play) hold = 0;
         else if (ask) {
             if (ax && !awas) { if (code == CS_LOCK) rearm_until = t + 1000000; else exit_until = t + 1000000; ask = 0; hold = 0; LOG("confirmado: %s", code == CS_LOCK ? "reactivar" : "salir"); }
             else if (by && !bwas) ask = 0;
@@ -378,7 +397,7 @@ void android_main(android_app *app)
         else {
             if (ax) { if (!awas) hold = t; if (hold && t - hold > 2000000 && quest && code == CS_VR) { ask = t; hold = 0; } }
             else { if (hold && t - hold < 600000) { if (pan.page == 0) pan.until = 1; else pan.page = 1; } hold = 0; }
-            if (by && !bwas) { if (pan.page == 0) pan.until = 1; else pan.page = pan.page < (int)pan.about.size() + 1 ? pan.page + 1 : 1; }
+            if (by && !bwas && !g_asking) { if (pan.page == 0) pan.until = 1; else pan.page = pan.page < (int)pan.about.size() + 1 ? pan.page + 1 : 1; }
         }
         awas = ax; bwas = by;
         if (g_sp_dead.exchange(false)) { sp_close(); if (x.focus) sp_open(); }
@@ -401,16 +420,16 @@ void android_main(android_app *app)
         static uint32_t miss = 0; if (hshow && fs.predictedDisplayPeriod > 0) { int64_t k = (show - hshow + fs.predictedDisplayPeriod / 2) / fs.predictedDisplayPeriod - 1; if (k > 0 && k < 90) miss += (uint32_t)k; }   // refrescos que no llegamos a dibujar
         hshow = show;
         // Centrar: desde el menu (o un joystick apretado mientras no hay imagen), o el boton Meta mantenido (entonces la Quest mueve su propio frente y el nuestro vuelve a cero).
-        static bool mwas = false; bool mp = recenter || (!shows && (in.ls || in.rs));
+        static bool mwas = false; bool mp = recenter || (!play && (in.ls || in.rs));
         static Body body; static bool lwas = false; if (shows && !lwas) body.again(); lwas = shows;      // al empezar la imagen, el centro es donde este la cabeza
         static Safe safe; static bool dark_ = false; if (!shows) dark_ = false; int kept = 0;      // dark_: la ultima imagen es la pantalla de carga (se pone al dibujarla)
-        if (mp && !mwas && ok) { safe.mark(mid, body, t, dark_ || !shows); mid.here(hq); body.again(); g_edge[0].ok = g_edge[1].ok = false; fl.placed = pan.placed = false; LOG("vista centrada"); } mwas = mp;
-        if (x.moved && show >= x.moved) { x.moved = 0; safe.drop(); mid.zero(); body.again(); g_edge[0].ok = g_edge[1].ok = false; fl.placed = pan.placed = false; nh = 0; }
-        kept = safe.step(mid, body, &loc.pose.position.x, ok && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT), dark_, t); if (kept) { g_edge[0].ok = g_edge[1].ok = false; LOG(kept == 1 ? "sin imagen tras centrar: vuelve el centro de antes" : "centrado durante la carga"); } if (kept == 1) fl.placed = pan.placed = false;
+        if (mp && !mwas && ok) { safe.mark(mid, body, t, dark_ || !shows); mid.here(hq); body.again(); g_edge[0].ok = g_edge[1].ok = false; fl.placed = pan.placed = gal.placed = false; LOG("vista centrada"); } mwas = mp;
+        if (x.moved && show >= x.moved) { x.moved = 0; safe.drop(); mid.zero(); body.again(); g_edge[0].ok = g_edge[1].ok = false; fl.placed = pan.placed = gal.placed = false; nh = 0; }
+        kept = safe.step(mid, body, &loc.pose.position.x, ok && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT), dark_, t); if (kept) { g_edge[0].ok = g_edge[1].ok = false; LOG(kept == 1 ? "sin imagen tras centrar: vuelve el centro de antes" : "centrado durante la carga"); } if (kept == 1) fl.placed = pan.placed = gal.placed = false;
         if (ok && lead > 1 && nh >= 5) q_ahead(hist, (float)gap, (float)lead, pq); { float k = 1 / sqrtf(pq[0] * pq[0] + pq[1] * pq[1] + pq[2] * pq[2] + pq[3] * pq[3]); for (float &v : pq) v *= k; }
         const bool there = body.step(mid.ref, &loc.pose.position.x, ok && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT), mn.move, (float)gap, (float)lead); float at[3]; body.get(at);
         if (ok && x.focus && g_sock >= 0 && g_met) {                       // hasta que la PS4 no contesta no se le manda la cabeza a nadie
-            cad_both_pkt both; cad_head_pkt &h = both.h; float gq[4]; mid.send(++seq, pq, gq); pthread_mutex_lock(&g_mx); rx_head(&g_rx, &h, seq, t, gq, (t < exit_until ? CAD_F_EXIT : 0) | (smode < 2 && g_au ? CAD_F_AUDIO : 0) | (smode == 1 && g_au ? CAD_F_MUTE : 0) | (t < rearm_until ? CAD_F_REARM : 0) | CAD_F_GPU | want << 4, lat); pthread_mutex_unlock(&g_mx); if (there) { h.flags |= CAD_F_POS; memcpy(h.pos, at, sizeof h.pos); }
+            cad_both_pkt both; cad_head_pkt &h = both.h; float gq[4]; mid.send(++seq, pq, gq); pthread_mutex_lock(&g_mx); rx_head(&g_rx, &h, seq, t, gq, (t < exit_until ? CAD_F_EXIT : 0) | (smode < 2 && g_au ? CAD_F_AUDIO : 0) | (smode == 1 && g_au ? CAD_F_MUTE : 0) | (t < rearm_until ? CAD_F_REARM : 0) | CAD_F_GPU | CAD_F_TV | want << 4, lat); pthread_mutex_unlock(&g_mx); if (there) { h.flags |= CAD_F_POS; memcpy(h.pos, at, sizeof h.pos); }
             // Las manos, solo si el juego de la PS4 las usa (Farpoint). 40 ms de adelanto: mas haria temblar la punteria.
             if (g_hand && shows && mn.pads && !pad.open && (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
                 for (uint32_t m = 0; m < (g_hand2 ? 2u : 1u); m++) {      // 0 derecha, 1 izquierda
@@ -420,10 +439,10 @@ void android_main(android_app *app)
                 net_to(g_peer, &hp, sizeof hp); }
             }
             // Cabeza y mandos van juntos, y lo mismo se repite 4 ms despues: tantos paquetes como antes, pero si se pierde uno no falta nada.
-            static bool sent = false; const uint32_t bn = shows || sent ? sizeof both : sizeof h; both.p = pk; net_to(g_peer, &both, bn);
-            pthread_mutex_lock(&g_mx); g_copy.b = both; g_copy.n = bn; g_copy.at = t + 4000; pthread_mutex_unlock(&g_mx); sent = shows;      // al dejar de haber imagen, uno en blanco
+            static bool sent = false; const uint32_t bn = play || sent ? sizeof both : sizeof h; both.p = pk; net_to(g_peer, &both, bn);
+            pthread_mutex_lock(&g_mx); g_copy.b = both; g_copy.n = bn; g_copy.at = t + 4000; pthread_mutex_unlock(&g_mx); sent = play;      // al dejar de valer, uno en blanco
         }
-        { pthread_mutex_lock(&g_mx); float vl = g_vib.amp(0, t), vr_ = g_vib.amp(1, t); pthread_mutex_unlock(&g_mx); bool on = shows && x.focus && mn.pads && !pad.open; if (te.on) { vl = std::max(vl, pk.l2 / 255.f); vr_ = std::max(vr_, pk.r2 / 255.f); }      // en la prueba, los gatillos hacen vibrar su mando sin pasar por la red
+        { pthread_mutex_lock(&g_mx); float vl = g_vib.amp(0, t), vr_ = g_vib.amp(1, t); pthread_mutex_unlock(&g_mx); bool on = play && x.focus && mn.pads && !pad.open; if (te.on) { vl = std::max(vl, pk.l2 / 255.f); vr_ = std::max(vr_, pk.r2 / 255.f); }      // en la prueba, los gatillos hacen vibrar su mando sin pasar por la red
             ac_shake(x, 0, on ? vib_feel(vl) : 0, t); ac_shake(x, 1, on ? vib_feel(vr_) : 0, t); }
         bool fresh = false; uint64_t when = 0; uint32_t lost = 0, got = 0, dup = 0, lat2 = 0, held = 0;
         pthread_mutex_lock(&g_mx); if (g_fresh) { rx_img *q = g_draw; g_draw = g_new; g_new = q; g_fresh = false; fresh = true; when = rx_when(&g_rx, g_draw->headseq); } lost = g_rx.lost; got = g_rx.got; dup = g_rx.dup; lat2 = g_rx.late; held = g_rx.held; pthread_mutex_unlock(&g_mx);
@@ -438,7 +457,7 @@ void android_main(android_app *app)
                 }
                 const cad_zone *q = &g_draw->g.z[z]; glBindTexture(GL_TEXTURE_2D, g_etc[e][z]); glCompressedTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, q->nx, q->ny, GL_COMPRESSED_RGB8_ETC2, q->nx / 4 * (q->ny / 4) * 8, rx_blk(g_draw, e, z));
             }
-            else for (int e = 0; e < (flat ? 1 : 2); e++) for (uint32_t z = 0; z < g_draw->g.nz; z++) { glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glPixelStorei(GL_UNPACK_ROW_LENGTH, RX_W); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw->g.z[z].nx, g_draw->g.z[z].ny, GL_RGBA, GL_UNSIGNED_BYTE, g_draw->px[e][z]); }
+            else for (int e = 0; e < (flat && !cad_is_tv(&g_draw->g) ? 1 : 2); e++) for (uint32_t z = 0; z < g_draw->g.nz; z++) { glBindTexture(GL_TEXTURE_2D, g_tex[e][z]); glPixelStorei(GL_UNPACK_ROW_LENGTH, RX_W); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_draw->g.z[z].nx, g_draw->g.z[z].ny, GL_RGBA, GL_UNSIGNED_BYTE, g_draw->px[e][z]); }
             glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
             if (flat && fl.ok) fl_draw(fl, g_draw);
             double ms = when ? (show / 1000 - (double)when) / 1000 : 0; if (when) { ema = ema > 0 ? ema * .9 + (ms < 300 ? ms : 300) * .1 : ms; lat = (uint32_t)(ms * 1000); latsum += ms; latn++; }
@@ -448,18 +467,41 @@ void android_main(android_app *app)
             if (csv && row) fprintf(csv, "%.1f,%u,%u,%.1f,%u,%u,%u,%u,%u,%u,%u,%u,%.2f,%u,%u,%u,%u,%d,%u,%.1f,%u,%d,%u,%u,%u,%.3f,%.3f,%.3f\n", (t - t0) / 1000., g_draw->frame, g_draw->headseq, ms, g_draw->level, g_draw->read_us, g_draw->age_us, g_draw->game_us, g_draw->got, g_draw->want, lost, got, flat ? 0.f : 2 * acosf(d) * 57.29578f, g_draw->fixed, dup, lat2, held, g_sharp, miss, g_sp.floor_ ? (g_sp.want - g_sp.floor_) / 1000. : 0, g_sp.n_gap, smode, (uint32_t)g_spread, g_rx.queue, g_kept, at[0], at[1], at[2]);
             if (last_fr && g_draw->frame - last_fr > 2) late++; last_fr = g_draw->frame;
         }
-        bool live = have && t - g_draw->at < 5000000;      // en un corte se conserva la ultima imagen, girandola: en plena mision no aparece ningun panel
+        bool live = have && ago(t, g_draw->at) < 5000000;      // en un corte se conserva la ultima imagen, girandola: en plena mision no aparece ningun panel
         if (!pan.until && ok && x.focus) pan.until = t + (uint64_t)(atof(pan.k["segundos"].c_str()) * 1e6);
-        if (live) { pan.page = 1; if (!pad.open && !te.on) pan.placed = false; } else if (pan.page == 0 && pan.until && t > pan.until) pan.page = 1;     // si ya hay imagen, la presentacion se corta
+        { const bool w = pre; pre = bf.step(g_met && ago(t, g_last_rx) < 3000000 && g_code == CS_VR && x.room && ok, live, t) && pan.page == 1; if (pre != w) LOG("mandos antes de la VR: %d", pre); }
+        if (live || pre) { pan.page = 1; if (!pad.open && !te.on) pan.placed = false; } else if (pan.page == 0 && pan.until && t > pan.until) pan.page = 1;     // si ya hay imagen, la presentacion se corta
         const bool plain = live && g_draw->level == CAD_FLAT, vr = live && !plain; if (!plain) fl.placed = false;
-        shows = live; XrCompositionLayerQuad quad; bool panel = plain ? fl.ok && fl.full && ok : !live && ok && pn_layer(pan, env, g_sock < 0 || !g_net ? 2 : t - g_last_rx < 3000000 && g_met ? 1 | (int)code << 2 | (code == CS_COUNT ? std::min((int)g_wait, 4095) : 0) << 8 | (ask != 0) << 20 : 0, hq, loc.pose.position, x.local, quad); const rx_img *f = g_draw; if (plain && panel) fl_layer(fl, f, hq, loc.pose.position, x.local, quad);
-        XrCompositionLayerQuad mq; const bool menu = live && ok && (pad.open ? pn_layer(pan, env, 0, hq, loc.pose.position, x.local, mq, &mn) : te.on && pn_layer(pan, env, 0, hq, loc.pose.position, x.local, mq, nullptr, &te, t)); if (live && pad.open && !pan.ok) pad.close();      // sin panel no hay menu: no se queda el juego sin mando
+        // Portadas (v1.42): cuando no hay juego en marcha. En cuanto el plugin contesta, se apartan y sigue todo como siempre.
+        const bool heard = g_met && ago(t, g_last_rx) < 3000000; g_cv.want = !live && !heard && x.focus; static bool room_ = false; if (live) room_ = false; else if (pre) room_ = true;
+        { pthread_mutex_lock(&g_cv.mx); const uint32_t m = g_cv.mask; pthread_mutex_unlock(&g_cv.mx); if (!live) gal.games(m); }
+        const bool over_ = heard && gal_over(code);      // v1.44: la VR acabo y el juego sigue abierto en la PS4: vuelven las portadas, en espera
+        const bool gal_ = !live && (!heard || over_) && ok && vok && gg.ok && gal.n > 0 && pan.page == 1; static bool gok = false; bool gdim = false; int gbusy = -1, grun = -1;
+        static bool closing = false; pthread_mutex_lock(&g_mx); if (live) g_cl.st = CL_NO; const int cl = g_cl.st; pthread_mutex_unlock(&g_mx); { static int cw = CL_NO; if (cl != cw) { cw = cl; LOG("cerrar el juego: paso %d codigo %08x", cl, (unsigned)g_cl.code); } }
+        if (gal_) {
+            const bool can = over_ && g_wake && cl != CL_GO; const bool asks = cl == CL_ASK; g_asking = asks; if (asks != closing) { closing = asks; gal.hide(); } gal.buttons(asks || can ? 2 : 1);
+            if (!gal.placed) gal.place(hq, &loc.pose.position.x);
+            room_ = x.room; const XrSpace hs[2] = { x.hand2, x.hand }; const float tr[2] = { in.lt, in.rt };
+            for (int h = 0; h < 2; h++) { XrSpaceLocation l{XR_TYPE_SPACE_LOCATION}; const XrSpaceLocationFlags need = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT; const bool on = x.full && hs[h] && XR_SUCCEEDED(xrLocateSpace(hs[h], x.local, show, &l)) && (l.locationFlags & need) == need; gal.set_hand(h, on, &l.pose.orientation.x, &l.pose.position.x, tr[h] > (gal.ray[h].was ? .3f : .6f)); }
+            int tick = 0; const float dt = gap > 0 && gap < 100 ? (float)gap / 1000 : .011f; int pick = gal.step(t, dt, x.full && ax && !gok, fabsf(in.lx) > fabsf(in.rx) ? in.lx : in.rx, fabsf(in.ly) > fabsf(in.ry) ? in.ly : in.ry, &tick); if ((over_ || cl != CL_NO) && pick < LZ_N) pick = -1; gg.in = std::min(1.f, gg.in + dt * 3);
+            if (tick || pick >= 0) { XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO, nullptr, x.ac[pick >= 0 ? AC_VL + gal.hand : AC_VL + tick - 1]}; XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION, nullptr, pick >= 0 ? 60000000 : 15000000, XR_FREQUENCY_UNSPECIFIED, pick >= 0 ? .7f : .3f}; xrApplyHapticFeedback(x.s, &hi, (XrHapticBaseHeader *)&v); }
+            pthread_mutex_lock(&g_mx); if (pick >= 0 && pick < LZ_N) g_lz.choose(pick, t); const Launch lz = g_lz; pthread_mutex_unlock(&g_mx); if (asks && (pick >= GAL_EXIT || by)) { pthread_mutex_lock(&g_mx); if (pick == GAL_EXIT) g_cl.yes(t); else g_cl.no(); pthread_mutex_unlock(&g_mx); } else if (pick == GAL_TWO) { pthread_mutex_lock(&g_mx); g_cl.ask(t); pthread_mutex_unlock(&g_mx); } else if (pick == GAL_EXIT) { LOG("cerrar la app"); if (XR_FAILED(xrRequestExitSession(x.s))) x.over = true; } else if (pick >= 0) LOG("elegido %s: estado %d", lz_games[pick].title, lz.st);
+            static int lst = -1; if (lz.st != lst) { lst = lz.st; LOG("lanzador: estado %d codigo %08x", lz.st, (unsigned)lz.code); }
+            char s_[160]; bool bad; static uint64_t mute = 0; if (lz.up(t) || over_ || cl != CL_NO) mute = 0; else if (!mute) mute = t; grun = over_ || cl != CL_NO ? gal_running(g_rsv, g_picked) : -1; gg_status(lz, mute && t - mute > 8000000, s_, sizeof s_, &bad); if (over_) bad = gal_over_text(code, g_wake, grun, s_, sizeof s_); if (cl != CL_NO) { bad = cl == CL_FAIL; snprintf(s_, sizeof s_, "%s", cl == CL_ASK ? TX_G_ASK : cl == CL_GO ? TX_G_ENDING : TX_G_ENDFAIL); } gg_load(gg, env); gg_say(gg, env, s_, bad); gdim = over_ || cl != CL_NO || !lz.up(t); gbusy = over_ ? -1 : lz.st == GS_OPENING || lz.st == GS_OPENED ? lz.game : -1;
+            gg_btn(gg.quit, gg.sq, env, asks ? TX_G_ASK_YES : TX_G_EXIT, true); if (gal.nb == 2) gg_btn(gg.two, gg.s2, env, asks ? TX_G_ASK_NO : TX_G_END, false);
+            for (int k = 0; k < gal.n; k++) if (!gg.name[gal.idx[k]]) { gg.name[gal.idx[k]] = gg_text(env, lz_games[gal.idx[k]].name, "", 0xfff2f6ff); break; }
+        } else { g_asking = false; gal.hide(); gg.in = 0; if (live) gal.placed = false; }
+        gok = ax;
+        shows = live; XrCompositionLayerQuad quad; bool panel = plain ? fl.ok && fl.full && ok : !live && !pre && !gal_ && ok && pn_layer(pan, env, g_sock < 0 || !g_net ? 2 : !(ago(t, g_last_rx) < 3000000 && g_met) ? (t - t0 > 15000000) << 21 : 1 | (int)code << 2 | (code == CS_COUNT ? std::min((int)g_wait, 4095) : 0) << 8 | (ask != 0) << 20, hq, loc.pose.position, x.local, quad); const rx_img *f = g_draw; if (plain && panel) fl_layer(fl, f, hq, loc.pose.position, x.local, quad);
+        XrCompositionLayerQuad mq; const bool menu = (live || pre) && ok && (pad.open ? pn_layer(pan, env, 0, hq, loc.pose.position, x.local, mq, &mn) : te.on && pn_layer(pan, env, 0, hq, loc.pose.position, x.local, mq, nullptr, &te, t)); if ((live || pre) && pad.open && !pan.ok) pad.close();      // sin panel no hay menu: no se queda el juego sin mando
         // Recordatorio de descanso: una tira arriba, 8 s, al cumplir cada hora de VR. No para el juego ni quita los mandos, y se apaga en el menu.
         static uint64_t note_at = 0; static char note[64]; static uint32_t hour = 0; { const uint32_t s_ = code == CS_VR ? (uint32_t)g_played : 0; mn.mins = (int)(s_ / 60); if (s_ / 3600 < hour || !s_) hour = s_ / 3600;
             if (s_ / 3600 > hour && vr && !menu) { hour = s_ / 3600; if (mn.rest) { snprintf(note, sizeof note, TX_REST, (int)hour); note_at = t; LOG("descanso: %u h", hour); } } }
         { static PadLost pl_; const bool c_[2] = { ac_on(x, AC_L2), ac_on(x, AC_R2) }; if (x.full) if (const int w = pl_.step(c_, in, t, vr && !menu && mn.pads)) { snprintf(note, sizeof note, "%s", w == 1 ? TX_PAD_L : w == 2 ? TX_PAD_R : TX_PAD_LR); note_at = t; LOG("mando sin conexion: %d", w); } }
+        { static bool w = false; if (pre && !w) { snprintf(note, sizeof note, "%s", TX_BEFORE); note_at = t; } if (!pre && w && !strcmp(note, TX_BEFORE)) note_at = 0; w = pre; }
+        { static Before b; static bool w = false; const bool on = b.step(plain && cad_is_tv(&g_draw->g), false, t); if (on && !w && !menu) { snprintf(note, sizeof note, "%s", TX_TV); note_at = t; LOG("la TV en la Quest: %u imagenes", g_rx.frames); } if (!on && w && !strcmp(note, TX_TV)) note_at = 0; w = on; }
         if (kept == 1) { snprintf(note, sizeof note, "%s", TX_NOCENTER); note_at = t; }
-        const bool tip = note_at && t - note_at < 8000000 && live && ok && !menu && pn_layer(pan, env, 0, hq, loc.pose.position, x.view, mq, nullptr, nullptr, 0, note);
+        const bool tip = note_at && t - note_at < 8000000 && (live || pre) && ok && !menu && pn_layer(pan, env, 0, hq, loc.pose.position, x.view, mq, nullptr, nullptr, 0, note);
         // Malla del borde: se mira donde estan la cabeza y los mandos respecto al suelo de la Quest. El rectangulo libre se vuelve a pedir cada 3 s, por si cambia.
         static Area area; AreaQuad aq[5]; XrCompositionLayerQuad al[5]; int na = 0;
         if (mesh.ok) {
@@ -477,13 +519,14 @@ void android_main(android_app *app)
         const int vw_ = g_sharp ? x.W : x.w, vh_ = g_sharp ? x.H : x.h;
         for (int e = 0; e < 2; e++) {
             uint32_t i = 0; XC(xrAcquireSwapchainImage(x.sc[e], nullptr, &i)); XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, nullptr, 100000000}; XC(xrWaitSwapchainImage(x.sc[e], &wi));
-            glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, x.im[e][i].image, 0); glViewport(0, 0, vw_, vh_); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glUseProgram(g_prog);
+            glBindFramebuffer(GL_FRAMEBUFFER, g_fbo); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, x.im[e][i].image, 0); glViewport(0, 0, vw_, vh_); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, room_ ? 0 : 1); glClear(GL_COLOR_BUFFER_BIT); glUseProgram(g_prog);
             bool mine = vr && vok && mode >= 3; float uv[4] = { .41862f, .39592f, e ? .49454f : .50546f, .5f }; if (vr) memcpy(uv, f->uv + e * 4, sizeof uv);
             const float ft[4] = { (0 - uv[2]) / uv[0], (1 - uv[2]) / uv[0], -(1 - uv[3]) / uv[1], uv[3] / uv[1] }, one[4] = { 0, 0, 0, 1 }, *vq = &vw[e].pose.orientation.x, vt[4] = { tanf(vw[e].fov.angleLeft), tanf(vw[e].fov.angleRight), tanf(vw[e].fov.angleDown), tanf(vw[e].fov.angleUp) };
             if (mine) draw_warp(f, e, vt, mode == 4 ? one : q, vq, uv, mode == 4, mc[mode]);
             else if (vr && mode == 2) draw_warp(f, e, ft, one, q, uv, true, mc[mode]);
             else if (vr) for (uint32_t z = 0; z < f->g.nz; z++) draw_zone(f, e, (int)z);
-            else if (!panel) { glUniform4f(u_r, .3f, .3f, .7f, .7f); bool up = t - g_last_rx < 1500000; if (g_sock < 0 || !g_net) glUniform4f(u_m, 1.f, .2f, .2f, 1); else glUniform4f(u_m, up ? .2f : .6f, up ? .7f : .6f, up ? 1.f : .6f, 1); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }   // rojo: sin red; gris: esperando a la PS4; azul: hay senal sin imagen
+            else if (gal_) gg_draw(gg, gal, vt, vq, &vw[e].pose.position.x, (double)(t - t0) * 1e-6, gdim, gbusy, grun);
+            else if (!panel && !room_) { glUniform4f(u_r, .3f, .3f, .7f, .7f); bool up = ago(t, g_last_rx) < 1500000; if (g_sock < 0 || !g_net) glUniform4f(u_m, 1.f, .2f, .2f, 1); else glUniform4f(u_m, up ? .2f : .6f, up ? .7f : .6f, up ? 1.f : .6f, 1); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); }   // rojo: sin red; gris: esperando a la PS4; azul: hay senal sin imagen
 #ifdef DIAG
             if (vr && mode < 2) { glEnable(GL_SCISSOR_TEST); glScissor((int)(x.w * .48f), (int)(x.h * .60f), (int)(x.w * .04f), (int)(x.h * .04f)); glClearColor(mc[mode][0], mc[mode][1], mc[mode][2], 1); glClear(GL_COLOR_BUFFER_BIT); glDisable(GL_SCISSOR_TEST); }
 #endif
@@ -491,13 +534,13 @@ void android_main(android_app *app)
             pv[e] = {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}; pv[e].pose.orientation = { q[0] * n, q[1] * n, q[2] * n, q[3] * n };
             XrVector3f o = turn(q, e ? .0315f : -.0315f); pv[e].pose.position = { loc.pose.position.x + o.x, loc.pose.position.y + o.y, loc.pose.position.z + o.z };
             pv[e].fov = { atanf((0 - uv[2]) / uv[0]), atanf((1 - uv[2]) / uv[0]), atanf(uv[3] / uv[1]), atanf(-(1 - uv[3]) / uv[1]) };
-            if (mine) { pv[e].pose = vw[e].pose; pv[e].fov = vw[e].fov; }
+            if (mine || gal_) { pv[e].pose = vw[e].pose; pv[e].fov = vw[e].fov; }
             pv[e].subImage = { x.sc[e], { {0, 0}, {vw_, vh_} }, 0 };
         }
 #ifdef DIAG
         static FILE *dg = nullptr; if (!dg) { snprintf(p, sizeof p, "%s/diag.csv", dir ? dir : ""); dg = fopen(p, "w"); } if (dg) fprintf(dg, "%.2f,%d,%u,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", (t - t0) / 1000., mode, f->frame, hq[0], hq[1], hq[2], hq[3], q[0], q[1], q[2], q[3]);
 #endif
-        pl.space = x.local; pl.viewCount = 2; pl.views = pv; const XrCompositionLayerBaseHeader *lys[8] = { ly, (const XrCompositionLayerBaseHeader *)&quad }; uint32_t nl = panel ? 2 : 1; for (int i = 0; i < na; i++) lys[nl++] = (const XrCompositionLayerBaseHeader *)&al[i]; if (menu || tip) lys[nl++] = (const XrCompositionLayerBaseHeader *)&mq; XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO, nullptr, show, XR_ENVIRONMENT_BLEND_MODE_OPAQUE, ok && fs.shouldRender ? nl : 0u, lys}; XC(xrEndFrame(x.s, &fe));
+        pl.layerFlags = room_ ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0; pl.space = x.local; pl.viewCount = 2; pl.views = pv; const XrCompositionLayerBaseHeader *lys[8] = { ly, (const XrCompositionLayerBaseHeader *)&quad }; uint32_t nl = panel ? 2 : 1; for (int i = 0; i < na; i++) lys[nl++] = (const XrCompositionLayerBaseHeader *)&al[i]; if (menu || tip) lys[nl++] = (const XrCompositionLayerBaseHeader *)&mq; XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO, nullptr, show, room_ ? XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND : XR_ENVIRONMENT_BLEND_MODE_OPAQUE, ok && fs.shouldRender ? nl : 0u, lys}; XC(xrEndFrame(x.s, &fe));
         if (t - rep > 2000000) { static uint32_t hp = 0; pthread_mutex_lock(&g_mx); int t0_ = g_vib.top[0], t1_ = g_vib.top[1]; uint32_t vg = g_vib.got; g_vib.top[0] = g_vib.top[1] = 0; pthread_mutex_unlock(&g_mx);
             if (t0_ || t1_ || g_hap_n != hp) { hp = g_hap_n; LOG("vibracion: fuerza maxima grande %d pequena %d de 255, recibidas %u, ordenes a los mandos %u, rechazadas %u (ultimo error %d)", t0_, t1_, vg, g_hap_n, g_hap_bad, g_hap_err); }
             LOG("img/s %.1f retraso %.0f ms nivel %u perdidos %u de %u saltos %u refrescos perdidos %u realce %d juego %u us lectura %u us sonido: %u paquetes, espera %.0f ms, huecos %u, saltos %u, velocidad %.4f; pedidos %u, recuperados %u, incompletas %u de %u", shown * 1e6 / (t - rep), latn ? latsum / latn : 0, live ? f->level : 0, lost, lost + got, late, miss, g_sharp, f->game_us, f->read_us, g_sp.n_pk, g_sp.floor_ ? (g_sp.want - g_sp.floor_) / 1000. : 0, g_sp.n_gap, g_sp.n_jump, g_sp.rate, g_rx.asked, g_rx.saved, g_rx.partial, g_rx.frames); shown = 0; latsum = 0; latn = 0; rep = t; if (csv && ++secs % 2 == 0) fflush(csv); }

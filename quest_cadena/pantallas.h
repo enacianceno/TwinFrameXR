@@ -69,14 +69,14 @@ static void pn_name(Pen &g, const std::string &n, float x, float base, float siz
     jobject p = pn_paint(e, size, c, true), q = pn_paint(e, size, cx, true); jclass k = e->FindClass("android/graphics/Paint"), v = e->FindClass("android/graphics/Canvas"); jmethodID w = e->GetMethodID(k, "measureText", "(Ljava/lang/String;)F"), d = e->GetMethodID(v, "drawText", "(Ljava/lang/String;FFLandroid/graphics/Paint;)V");
     float wa = e->CallFloatMethod(p, w, a), wb = e->CallFloatMethod(q, w, b); e->CallVoidMethod(g.cv, d, a, x - (wa + wb) / 2, base, p); e->CallVoidMethod(g.cv, d, b, x - (wa + wb) / 2 + wa, base, q);
 }
-// v1.37: lo que se dice mientras no hay imagen, segun lo que cuenta la PS4. state: 0 buscando, 1 conectada, 2 sin red; mas code << 2, segundos << 8 y pregunta (reactivar o salir) << 20.
+// v1.37: lo que se dice mientras no hay imagen, segun lo que cuenta la PS4. state: 0 buscando, 1 conectada, 2 sin red; mas code << 2, segundos << 8 pregunta (reactivar o salir) << 20 y lleva rato buscando << 21.
 // Los textos estan en textos.h, el mismo archivo que usa la PS4.
 struct Wait { std::string big, small_; bool bad; };
 static Wait pn_wait(int state)
 {
     const int c = state >> 2 & 63, n = state >> 8 & 4095; const bool ask = state >> 20 & 1; const char *t = TX_FOUND; bool bad = false; char s[256];
     if ((state & 3) == 2) { t = TX_NONET; bad = true; }
-    else if ((state & 3) == 0) t = TX_SEARCH;
+    else if ((state & 3) == 0) t = state >> 21 & 1 ? TX_SEARCH2 : TX_SEARCH;
     else switch (c) {
     case CS_MENU: t = TX_MENU; break;
     case CS_COUNT: t = TX_COUNT_S; break;
@@ -98,7 +98,7 @@ static bool pn_draw(JNIEnv *e, Panel &p, int page, int state, const Menu *mn, co
     if (e->PushLocalFrame(256)) { e->ExceptionClear(); return false; }
     jclass bc = e->FindClass("android/graphics/Bitmap"), cc = e->FindClass("android/graphics/Canvas"); jobject bm = e->CallStaticObjectMethod(bc, e->GetStaticMethodID(bc, "createBitmap", "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"), PN_W, PN_H, pn_static(e, "android/graphics/Bitmap$Config", "ARGB_8888", "Landroid/graphics/Bitmap$Config;"));
     if (bm && !e->ExceptionCheck()) {
-        Pen g{e, e->NewObject(cc, e->GetMethodID(cc, "<init>", "(Landroid/graphics/Bitmap;)V"), bm)}; e->CallVoidMethod(g.cv, e->GetMethodID(cc, "drawColor", "(I)V"), (jint)0xff0b111d);
+        Pen g{e, e->NewObject(cc, e->GetMethodID(cc, "<init>", "(Landroid/graphics/Bitmap;)V"), bm)}; e->CallVoidMethod(g.cv, e->GetMethodID(cc, "drawColor", "(I)V"), (jint)0); if (!note) pn_round(g, 0, 0, PN_W, PN_H, 64, 0, 0xff0b111d);      // v1.46: esquinas redondeadas, y fuera de ellas nada
         if (note) { pn_round(g, 20, 20, PN_W - 20, 150, 30, 0, 0xff3a2a10); pn_text(g, note, 40, 52, PN_W - 80, 52, 0xffffd27a, true); }
         else if (te) {
             static const struct { uint32_t b; const char *ps, *q; float x, y; } B[20] = {
@@ -138,8 +138,8 @@ static bool pn_draw(JNIEnv *e, Panel &p, int page, int state, const Menu *mn, co
             pn_text(g, k["lema"], 100, 575, 1200, 46, CY); pn_text(g, k["desarrollo"], 100, 680, 1200, 32, GR); pn_text(g, k["proyecto"], 100, 730, 1200, 32, GR); pn_text(g, k["aviso"], 100, 795, 1200, 30, GR);
         } else if (page == 1) {
             pn_logo(g, 700, 50, .55f, CY, VI); pn_name(g, k["nombre"], 700, 300, 70, WH, VI); pn_text(g, "by " + k["firma"], 100, 318, 1200, 34, GR);
-            Wait w = pn_wait(state); pn_text(g, w.big, 100, 400, 1200, 60, w.bad ? 0xffffb36b : state & 3 ? CY : WH, true); pn_text(g, w.small_, 100, 500, 1200, 38, WH);
-            pn_text(g, TX_H_WAIT, 100, 640, 1200, 32, GR); pn_text(g, TX_H_ABOUT, 100, 720, 1200, 40, VI); pn_text(g, k["aviso"], 100, 815, 1200, 30, GR);
+            Wait w = pn_wait(state); pn_text(g, w.big, 100, 450, 1200, 60, w.bad ? 0xffffb36b : state & 3 ? CY : WH, true); pn_text(g, w.small_, 100, 555, 1200, 38, WH);
+            pn_text(g, TX_H_ABOUT, 100, 790, 1200, 36, VI);
         } else {
             float y = 70; y += pn_text(g, k["nombre"] + " by " + k["firma"], 110, y, 1180, 62, WH, true, false) + 18; pn_rect(g, 110, y, 260, y + 4, CY); pn_rect(g, 260, y, 410, y + 4, VI);
             pn_text(g, p.about[(size_t)page - 2], 110, y + 34, 1180, 33, 0xffd5dcea, false, false);
@@ -170,11 +170,11 @@ static bool pn_layer(Panel &p, JNIEnv *e, int state, const float *hq, XrVector3f
         glBindTexture(GL_TEXTURE_2D, p.im[i].image); glPixelStorei(GL_UNPACK_ROW_LENGTH, 0); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, PN_W, PN_H, GL_RGBA, GL_UNSIGNED_BYTE, p.px.data()); glBindTexture(GL_TEXTURE_2D, 0); xrReleaseSwapchainImage(p.sc, nullptr); p.shown = key;
     }
     if (note) {                                                     // tira pequena arriba, que va con la cabeza (sp: espacio de la vista). No tapa la mira ni pide nada
-        q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.space = sp; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage = {p.sc, {{0, PN_H - 170}, {PN_W, 170}}, 0}; q.pose.orientation = {0, 0, 0, 1}; q.pose.position = {0, .55f, -2}; q.size = {1.2f, 1.2f * 170 / PN_W}; return true;
+        q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = sp; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage = {p.sc, {{0, PN_H - 170}, {PN_W, 170}}, 0}; q.pose.orientation = {0, 0, 0, 1}; q.pose.position = {0, .55f, -2}; q.size = {1.2f, 1.2f * 170 / PN_W}; return true;
     }
     if (!p.placed) {                                                // delante de donde se mira, derecho y quieto
         float y = atan2f(2 * (hq[3] * hq[1] + hq[0] * hq[2]), 1 - 2 * (hq[0] * hq[0] + hq[1] * hq[1])); p.at.orientation = {0, sinf(y / 2), 0, cosf(y / 2)};
         p.at.position = {head.x - 2 * sinf(y), head.y, head.z - 2 * cosf(y)}; p.placed = true;
     }
-    q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.space = sp; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage = {p.sc, {{0, 0}, {PN_W, PN_H}}, 0}; q.pose = p.at; q.size = {1.8f, 1.8f * PN_H / PN_W}; return true;
+    q = {XR_TYPE_COMPOSITION_LAYER_QUAD}; q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = sp; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH; q.subImage = {p.sc, {{0, 0}, {PN_W, PN_H}}, 0}; q.pose = p.at; q.size = {1.8f, 1.8f * PN_H / PN_W}; return true;
 }

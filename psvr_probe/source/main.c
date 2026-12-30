@@ -25,14 +25,14 @@
 
 #define PLUGIN_NAME "psvr_probe"
 #ifdef FARPOINT
-#define PLUGIN_VER  "fp-0.13"
+#define PLUGIN_VER  "fp-0.14"
 #define VER_TAG     "fp_08"
 #elif defined AC7
-#define PLUGIN_VER  "ac7-0.12"
+#define PLUGIN_VER  "ac7-0.14"
 #define VER_TAG     "ac7_10"
 #elif defined PARTIDA
-#define PLUGIN_VER  "1.38"
-#define VER_TAG     "v138"
+#define PLUGIN_VER  "1.46"
+#define VER_TAG     "v146"
 #elif defined CADENA
 #define PLUGIN_VER  "1.26"
 #define VER_TAG     "v126"
@@ -540,7 +540,7 @@ static void *attr_entry net_thread(void *arg)
     while (!g_stop) { if (g_alone) mw_poll(); if (net_open()) break; sceKernelUsleep(1000000); }
 #ifdef PARTIDA
     while (!g_stop) {
-        cad_listen(); sn_send(); pm_send(); cad_status_tick(); sceKernelUsleep(g_alone ? 5000 : 1000);
+        cad_listen(); sn_send(); pm_send(); cad_status_tick(); lw_tick(cad_code); sceKernelUsleep(g_alone ? 5000 : 1000);
         if (cad_code == CS_LOCK && cad_rearm_n >= 3 && sg_free()) { cad_code = CS_REARMED; say("SEGURO quitado desde la Quest: vale para el siguiente arranque"); notify(TX_REARMED); }
     }
 #endif

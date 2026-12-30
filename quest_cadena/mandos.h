@@ -60,6 +60,12 @@ struct Pad {
         p->buttons = b; p->l2 = block & PB_L2 ? 0 : l2; p->r2 = block & PB_R2 ? 0 : r2;
     }
 };
+// v1.48: el juego ya tiene el visor pero aun no ensena VR (Ace Combat 7 pide un boton y elegir VR en su menu). La sala se ve, la TV tambien, y los mandos valen.
+// Cuatro segundos de margen: Squadrons entra solo antes, y ahi no se nota nada. Tambien vale si el juego vuelve a su menu de la TV.
+struct Before {
+    static constexpr uint64_t WAIT = 4000000; uint64_t since = 0;
+    bool step(bool ready, bool live, uint64_t t) { if (!ready || live) { since = 0; return false; } if (!since) since = t; return t > since && t - since >= WAIT; }
+};
 // Vibracion recibida de la PS4. El motor grande, a la mano izquierda, y el pequeno a la derecha, como en el DualShock.
 // Fuerza que se pide al mando de la Quest: los valores bajos del juego en el DualShock se notan, en la Quest no.
 static float vib_feel(float a) { return a <= 0 ? 0 : a >= 1 ? 1 : .3f + .7f * __builtin_sqrtf(a); }

@@ -2,26 +2,38 @@
 
 # TwinFrameXR
 
-**TwinFrameXR**, by OneLunchMan, lets you play two PS4 games in VR on a Meta Quest, over WiFi and without a PSVR. The game runs on your own PS4; a PC is only needed for the installation.
+**Play your PS4 games in VR on a Meta Quest: over WiFi, no cables, no PSVR.** The game runs on your own PS4. A PC is only needed for the installation.
 
-**[Español](README.md)** · **[Download](https://github.com/enacianceno/TwinFrameXR/releases)** · [Third-party software](THIRD_PARTY.md) (Spanish)
+### [⬇ Download](https://github.com/enacianceno/TwinFrameXR/releases/latest) · [📖 Install](#install) · [Español](README.md)
 
-> **Version 1.0.** Full sessions have been played, but only one person has tested it, on one setup. You need a PS4 that already runs GoldHEN and your own copy of the game. **On-screen messages and menus are in Spanish only**; the ones you need are translated below.
+> **Version 1.1.** Work in progress. Full sessions have been played, but only one person has tested it, on one setup. You need a PS4 that already runs GoldHEN, your own copy of the game and good WiFi. **On-screen messages and menus are in Spanish only**; the ones you need are translated below.
 
-## What works
+## New: almost everything from the Quest
 
-| Game | ID and version | Plugin | Status |
-|---|---|---|---|
-| *Star Wars: Squadrons* | CUSA15089, 1.10 | `psvr_probe.prx` 1.38 | **Works.** Full sessions, the last one 35 minutes long |
-| *Ace Combat 7* | CUSA07202, 1.00 | `psvr_ac7.prx` 0.12 | **Works.** Menus, hangar and missions, with the game at 60 fps. Longest session on this version: about 24 minutes |
+1. You see your room and **the covers of your supported games**. Point at one and pull the trigger: it opens on the PS4.
+2. In *Ace Combat 7* you see **the game's own menu inside the Quest** and choose VR there with your controllers.
+3. You play in VR with image, sound, vibration and the Quest controllers.
+4. When you leave VR, you **close the game from the Quest** and pick another one.
 
-Tested only on a PS4 Slim (firmware 14.00, GoldHEN) and a Meta Quest 3S. Any other region or version of these games will not enter VR: you get a notice and the game runs normally on the TV.
+## Games
 
-*Farpoint* (CUSA04508) is being tested. Its code is here, but it is not in the download.
+| Game | ID and version | Status |
+|---|---|---|
+| *Star Wars: Squadrons* | CUSA15089, 1.10 | **Works.** Full sessions, the longest one 35 minutes |
+| *Ace Combat 7* | CUSA07202, 1.00 | **Works.** Menus, hangar and missions, with the game at 60 fps |
+| *Farpoint* | CUSA04508, 1.00 | **Being tested.** Playable: your right hand aims the gun. Longest session: 22 minutes |
+| *No Man's Sky* | CUSA04841 | **On the way.** It enters VR in our tests; not in the download yet |
+
+Any other region or version will not enter VR: you get a notice and the game runs normally on the TV. Tested only on a PS4 Slim (firmware 14.00, GoldHEN) and a Meta Quest 3S.
+
+**Want another PSVR game?** [Ask here](https://github.com/enacianceno/TwinFrameXR/issues).
+
+**Next:** No Man's Sky with both hands, PS4 menus inside the Quest, better handling of WiFi drops, more games. Later, maybe Android phones with a cardboard viewer. These are plans without dates.
 
 ## How it works
 
 - **PS4 plugin** (C, loaded by GoldHEN): answers the game as if a PSVR were connected, reads the image of both eyes, compresses it on the console's GPU and sends it over your home network.
+- **PS4 app** (C): opens and closes the games when you ask from the Quest.
 - **Quest app** (C++, OpenXR): shows each eye its image, corrects the head rotation that happened on the way, plays the sound and sends head movement and controllers back to the PS4.
 
 ## Limits
@@ -35,41 +47,37 @@ Tested only on a PS4 Slim (firmware 14.00, GoldHEN) and a Meta Quest 3S. Any oth
 
 ## Install
 
+It is done once and takes about half an hour. Download and unzip `TwinFrameXR-v1.1.zip` first.
+
 1. **Back up your saved data** to a USB drive from the PS4 settings.
-2. Close the game, load GoldHEN and turn on its FTP server. Connect from the PC to your PS4's address, port **2121**.
-3. Copy the files for your game from the `ps4` folder of the download, keeping the same paths:
-
-   | Game | File | Folder on the PS4 |
-   |---|---|---|
-   | Squadrons | `psvr_probe.prx` | `/data/GoldHEN/plugins/` |
-   | Squadrons | `config.txt` from `data/psvrquest` | `/data/psvrquest/` |
-   | Ace Combat 7 | `psvr_ac7.prx` | `/data/GoldHEN/plugins/` |
-   | Ace Combat 7 | `config.txt` from `data/psvrquest/ac7` | `/data/psvrquest/ac7/` |
-
-4. Download `/data/GoldHEN/plugins.ini`, keep an untouched copy, **add** the lines for your game at the end and upload it again:
+2. **PS4 app:** copy `ps4/TwinFrameXR_lanzador.pkg` to the root of a USB drive (exFAT or FAT32) and plug it into the PS4. Load GoldHEN and install the file with **Package Installer** (in GoldHEN's own menu or in **Debug Settings → Game**, depending on the version).
+3. **Plugins:** close the game, turn on GoldHEN's FTP server and connect from the PC to your PS4's address, port **2121**. Drag the **`data`** folder of the download to the **root** of the PS4 (`/`). It merges with the existing one.
+4. **Plugin list:** download `/data/GoldHEN/plugins.ini`, keep an untouched copy, **add** the lines for your games at the end (they are in `ps4/plugins_anadir.ini`) and upload it again. If the file does not exist, upload `plugins_anadir.ini` renamed to `plugins.ini`.
 
    ```ini
    [CUSA15089]
    /data/GoldHEN/plugins/psvr_probe.prx
-   ```
 
-   ```ini
    [CUSA07202]
    /data/GoldHEN/plugins/psvr_ac7.prx
+
+   [CUSA04508]
+   /data/GoldHEN/plugins/psvr_farpoint.prx
    ```
 
 5. In GoldHEN, check that **Plugin Settings → Enable Plugins Loader** is on.
-6. With developer mode on, install the app on the Quest with SideQuest or `adb install TwinFrameXR.apk`. It appears under **Unknown Sources**.
+6. With developer mode on, install the app on the Quest with SideQuest or `adb install -r TwinFrameXR.apk`. It appears under **Unknown Sources**.
 
 Best results: PS4 wired to the router, Quest on 5 GHz WiFi in the same room as the router.
 
 ## Play
 
-1. Load GoldHEN, then open **TwinFrameXR** on the Quest while looking straight ahead. It finds the PS4 by itself.
-2. Start the game on the PS4.
-   - **Squadrons:** go to the main menu and stay there. VR starts within a minute.
-   - **Ace Combat 7:** when «VR preparada» (VR ready) appears, enter the game's VR mode.
-3. To finish, hold the menu button (☰, left controller) for just over a second, choose **Salir de la VR… → Sí, salir de la VR** (leave VR → yes), wait for «VR finalizada» (VR ended) on the TV, and close the game.
+1. Load GoldHEN and open **TwinFrameXR** on the PS4. Keep the DualShock 4 on.
+2. Open **TwinFrameXR** on the Quest while looking straight ahead. It finds the PS4 by itself.
+3. Point at a game and pull the trigger. It can take a minute to open.
+   - **Squadrons** and **Farpoint** enter VR by themselves. If the game asks for a button, press it on the DualShock 4.
+   - **Ace Combat 7:** its menu appears on a large screen. Choose VR there.
+4. To finish, hold the menu button (☰, left controller) for just over a second and choose **Salir de la VR… → Sí, salir de la VR** (leave VR → yes). Then **Cerrar el juego** (close the game) takes you back to the covers. Save your progress first.
 
 | On the PS4 | On the Quest |
 |---|---|
@@ -95,12 +103,14 @@ The DualShock 4 keeps working at the same time.
 |---|---|
 | «Buscando la PS4» (searching for the PS4) never ends | Same network? GoldHEN loaded? Game open? |
 | No TwinFrameXR notice on the TV | GoldHEN or its plugin loader is off, or the `plugins.ini` lines are missing |
+| «Abre TwinFrameXR en la PS4» | Open the app on the console and wait for «Listo» (ready) |
+| The Ace Combat 7 menu does not appear | Choose VR looking at the TV; the Quest controllers work anyway |
 | «Versión no compatible» | Your game is a different version. There is no fix for now |
 | «VR en pausa por seguridad» (VR paused for safety) | The game was cut off last time. With the game open, open the app, press A and confirm with A. Then close and reopen the game |
 | Blurry image, stutter, sound gaps | Usually WiFi. Move closer to the router and wire the PS4 |
 | The game does not start properly | Turn off **Enable Plugins Loader** and open it again |
 
-**Uninstall:** close the game, restore your copy of `plugins.ini`, delete the `.prx` files and `/data/psvrquest/`, and remove the app from the Quest. The plugin does not change the game, your saved data or the firmware.
+**Uninstall:** close the game, restore your copy of `plugins.ini`, delete the `.prx` files and `/data/psvrquest/`, and remove the apps from the PS4 and the Quest. The plugin does not change the game, your saved data or the firmware.
 
 Do not post the logs in `/data/psvrquest/` without reviewing them: they contain your PS4 user ID and network addresses.
 
@@ -112,4 +122,4 @@ See [Compilar](README.md#compilar) in the Spanish README. The commands are the s
 
 Copyright (C) 2026 OneLunchMan. **GNU General Public License, version 3**, without any warranty: see [LICENSE](LICENSE). Developed with the help of AI (Claude Code).
 
-Independent project, **not affiliated with, sponsored or endorsed by** Sony, Meta, Electronic Arts, Lucasfilm, Bandai Namco or Anthropic. Trademarks belong to their owners and are named only to say what it works with. It contains no games, game images, firmware, or console libraries or keys, and it does not help obtain games or bypass their protection. Modifying a console may breach the manufacturer's terms and cause data loss or an account ban. You do so at your own risk.
+Independent project, **not affiliated with, sponsored or endorsed by** Sony, Meta, Electronic Arts, Lucasfilm, Bandai Namco, Hello Games or Anthropic. Trademarks belong to their owners and are named only to say what it works with. It contains no games, game images, firmware, or console libraries or keys, and it does not help obtain games or bypass their protection. Modifying a console may breach the manufacturer's terms and cause data loss or an account ban. You do so at your own risk.

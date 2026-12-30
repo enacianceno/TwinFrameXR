@@ -15,7 +15,7 @@ static const pf_game pf_list[] = {
 #elif defined AC7      // plugin aparte, con su carpeta: aqui Squadrons no esta. Medidas y ritmo: AC7_obs1 (26-12-2026)
     { "CUSA07202", "Ace Combat 7", { 79984, 9936, 7504 }, 50, 70, 5, 10000000ull, 3600000000ull, 1ull << 62 },
 #else
-    { "CUSA15089", "Star Wars: Squadrons", { 72944, 10448, 5328 }, 50, 70, 5, 60000000ull, 600000000ull, 1ull << 62 },
+    { "CUSA15089", "Star Wars: Squadrons", { 72944, 10448, 5328 }, 50, 70, 5, 10000000ull, 600000000ull, 1ull << 62 },
 #endif
 };
 static const pf_game *pf = &pf_list[0];

@@ -12,6 +12,7 @@
 !/psvr_probe/
 
 !/quest_cadena/
+!/lanzador/
 !/scripts/
 !/pruebas/
 
@@ -31,6 +32,13 @@
 !/quest_cadena/**/*.sh
 !/quest_cadena/**/*.xml
 !/quest_cadena/**/*.txt
+/lanzador/**
+!/lanzador/**/
+!/lanzador/**/*.c
+!/lanzador/**/*.h
+!/lanzador/**/*.cpp
+!/lanzador/**/*.py
+!/lanzador/**/*.sh
 /scripts/**
 !/scripts/**/
 !/scripts/**/*.py
@@ -90,3 +98,4 @@ ip.txt
 *.jpg
 *.jpeg
 !/docs/logo.png
+!/lanzador/sce_sys/icon0.png

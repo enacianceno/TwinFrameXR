@@ -60,6 +60,9 @@ static __attribute__((used, sysv_abi, noinline)) void gn_pre(uint32_t k, const u
 #ifdef AC7
     if (k == GN_DONE || k == GN_RFLIP || k == GN_RFLIPW) es_mark(ES_DONE, 0);
 #endif
+#if defined AC7 && defined PARTIDA && !defined FARPOINT
+    if (k <= GN_SUBFW && !vr_real_first && !tv_dead && hs_faking()) { uint64_t a[8]; for (int i = 0; i < 8; i++) a[i] = gn_arg(r, i); tv_tap(k >= GN_SUBF, k == GN_SUBW || k == GN_SUBFW, a); }
+#endif
     if (md_running() && !md_quiet) {
 #ifndef PARTIDA                       // una partida entera no cabe: solo entregas, lecturas y envios
         md_put(EV_GNM, k, (uint32_t)gn_arg(r, 0));

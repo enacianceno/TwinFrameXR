@@ -17,7 +17,10 @@
 #define CAD_ROWS   640
 #define CAD_MAXBLK 66560
 #define CAD_MAXPK  448
-enum { CAD_F_EXIT = 1, CAD_F_AUDIO = 2, CAD_F_MUTE = 4, CAD_F_GPU = 256, CAD_F_REARM = 512, CAD_F_POS = 1024 };      // salir; enviar sonido; callar la TV. Bits 4-7: nivel pedido. GPU: la app sabe leer los niveles 6 a 9. REARM: quitar el seguro de arranque. POS: pos trae el desplazamiento de la cabeza (v1.38)
+#if !defined PARTIDA || (defined AC7 && !defined FARPOINT)
+#define CAD_TV      // la pantalla de la TV antes de la VR: solo Ace Combat 7 y la app
+#endif
+enum { CAD_F_EXIT = 1, CAD_F_AUDIO = 2, CAD_F_MUTE = 4, CAD_F_GPU = 256, CAD_F_REARM = 512, CAD_F_POS = 1024, CAD_F_TV = 2048 };      // salir; enviar sonido; callar la TV. Bits 4-7: nivel pedido. GPU: la app sabe leer los niveles 6 a 9. REARM: quitar el seguro de arranque. POS: pos trae el desplazamiento de la cabeza (v1.38)
 #define CAD_MAGIC_A 0x31415150u            // "PQA1" PS4 -> Quest, sonido
 #define CAD_SND_N  256u                    // muestras estereo por paquete: 5,3 ms
 typedef struct { uint32_t magic, pos; uint64_t key, t_us; uint16_t n, rsv; uint32_t sent; } cad_snd_pkt;      // 32 bytes y luego 4 por muestra. pos: numero de la primera; t_us: hora de la PS4 en que el juego la entrego
@@ -68,6 +71,7 @@ typedef struct { uint16_t y; uint8_t eye, zone; uint16_t b0, n; uint32_t base; }
 typedef struct { uint32_t level, w, h, nrows, nblk, nz; uint32_t nl, half, ctr, vw, vh, gx[2], gy; float rc[2][2][4]; cad_zone z[2]; cad_row row[CAD_ROWS]; } cad_geo;      // nl: bloques del ojo izquierdo; ctr: bloques del centro, que van los primeros de cada ojo (niveles de la GPU); half: primer bloque del derecho si va aparte (0 si no). vw, vh, gx, gy: imagen reducida y grupo donde empieza el centro. rc: ojo, zona -> x, y, ancho y alto en 0..1
 static uint32_t cad_wire(uint32_t rank) { return rank < CAD_FLAT ? rank : rank + 1; }
 
+static bool cad_is_tv(const cad_geo *g) { return g->level == CAD_FLAT && g->nz == 2; }
 // Reparto de bloques, igual en los dos lados. Fuera del circulo que dibuja el juego (visto en T2l) no se envia nada.
 static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const float *uv)
 {
@@ -75,6 +79,14 @@ static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const f
     if (level == CAD_FLAT) {
         uint32_t nx = w / 4, ny = h / 4, bw = (nx + 3) / 4, bh = (ny + 3) / 4;
         if (w <= h || w < 640 || h < 360 || w > 2048 || h > 1200) return false;
+#ifdef CAD_TV
+        if (uv[0] > 1.5f) {      // la imagen de la TV antes de la VR, a 1/2 (960x540): cuatro partes de 1/4, cada una en su sitio (ojo: izquierda o derecha; zona: arriba o abajo)
+            if ((w & 15) || (h & 7)) return false;
+            g->nz = 2; for (uint32_t z = 0; z < 2; z++) { g->z[z].x0 = 0; g->z[z].y0 = (uint16_t)(z * h / 2); g->z[z].step = 2; g->z[z].nx = (uint16_t)nx; g->z[z].ny = (uint16_t)ny; }
+            for (uint32_t e = 0; e < 2; e++) for (uint32_t z = 0; z < 2; z++) for (uint32_t j = 0; j < bh; j++) { cad_row *q = &g->row[g->nrows++]; q->y = (uint16_t)j; q->eye = (uint8_t)e; q->zone = (uint8_t)z; q->b0 = 0; q->n = (uint16_t)bw; q->base = g->nblk; g->nblk += bw; }
+            return true;
+        }
+#endif
         g->nz = 1; g->z[0].x0 = g->z[0].y0 = 0; g->z[0].step = 4; g->z[0].nx = (uint16_t)nx; g->z[0].ny = (uint16_t)ny; g->z[1] = g->z[0];
         for (uint32_t j = 0; j < bh; j++) { cad_row *q = &g->row[g->nrows++]; q->y = (uint16_t)j; q->eye = 0; q->zone = 0; q->b0 = 0; q->n = (uint16_t)bw; q->base = g->nblk; g->nblk += bw; }
         return true;

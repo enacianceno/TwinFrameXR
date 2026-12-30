@@ -79,4 +79,11 @@ m = L(); m.go(3, a=True); check("un corte de un segundo no avisa", m.go(1, 2) ==
 m = L(); m.go(3, a=True); m.go(70); check("jugando con el DualShock, los mandos se duermen y no se avisa", m.go(300, 0) == [])
 m = L(); check("un mando que nunca estuvo no avisa", m.go(60, 2, a=True) == []); m = L(); m.go(3, a=True); check("fuera de la partida no avisa, ni despues al entrar", m.go(5, 2, 0) == [] and m.go(5, 2, a=True) == [])
 m = L(); m.go(3); m.go(59, a=False, rt=.5); check("con el gatillo apretado al irse tambien avisa", m.go(3, 2) == [1])
+# v1.48: los mandos antes de la VR (Ace Combat 7 pide un boton y elegir VR en su menu)
+d.bf_step.argtypes = [C.c_int, C.c_int, C.c_uint64]; d.bf_new(); T0 = 50_000_000; q = lambda s, r=1, l=0: d.bf_step(r, l, T0 + int(s * 1e6))
+check("antes de la VR: nada hasta 4 s con el visor listo y sin imagen", [q(0), q(2), q(3.9), q(4), q(600)] == [0, 0, 0, 1, 1])
+check("con la primera imagen acaba, y si la VR para hay que esperar otros 4 s", [q(601, 1, 1), q(602), q(605.9), q(606.1)] == [0, 0, 0, 1])
+check("si el juego aun no tiene el visor, o la VR termino, nunca", [q(610, 0), q(700, 0)] == [0, 0]); d.bf_new(); check("Squadrons entra solo a los 2 s: no se nota nada", [q(0), q(2), q(2.1, 1, 1), q(900, 1, 1)] == [0] * 4)
+m = M(); d.bf_new(); live = lambda s: q(s) or 0
+m.one(live=0, a=True); o = m.one(live=1, a=True); check("la A con la que se eligio la portada no llega al juego hasta soltarla", o["b"] == 0 and o["fl"] != 0); m.one(live=1); o = m.one(live=1, a=True); check("y la siguiente A es la cruz", o["b"] == 0x4000, hex(o["b"]))
 print("PRUEBAS CORRECTAS:", ok)
