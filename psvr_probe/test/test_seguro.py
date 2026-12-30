@@ -34,8 +34,8 @@ def nuevo(quest=True):
     seg.fl = 0; return seg
 g = nuevo(False); o = g(290, False); check("sin la app abierta: no finge, no manda nada a nadie y solo avisa una vez de que la espera", d.v_faking() == 0 and o.count("NOTIF") == 1 and "Ábrelo en tu Quest" in o and not st and chr(d.s_get()) == "B", (o[-400:], st[:3], chr(d.s_get())))
 if __import__('os').environ.get('TFXR_JUEGO') == 'squadrons':
-    g = nuevo(); a = chr(d.s_get()); o = g(4); b = chr(d.s_get()); z = [x[1] for x in st]; o += g(6); e = chr(d.s_get()); check("arrancando: marca A; con el menu estable: B", (a, b, e) == ("A", "A", "B"), (a, b, e)); check("la Quest sabe que se espera el menu y luego la cuenta atras", set(z) <= {1} and st[-1][1] == 2 and 40 < st[-1][4] <= 63 and st[-1][0] == 137, (z, st[-1]))
-    o = g(65); check("empieza la VR con la marca puesta antes", d.v_faking() == 1 and chr(d.s_get()) == "C" and st[-1][1] == 3 and o.count("La VR empieza en 1 minuto") <= 1 and "NOTIF psvr" not in o, (d.v_faking(), chr(d.s_get()), st[-1], o[-500:]))
+    g = nuevo(); a = chr(d.s_get()); o = g(4); b = chr(d.s_get()); z = [x[1] for x in st]; o += g(6); e = chr(d.s_get()); check("arrancando: marca A; con el menu estable: B", (a, b, e) == ("A", "A", "B"), (a, b, e)); check("la Quest sabe que se espera el menu y luego la cuenta atras", set(z) <= {1} and st[-1][1] == 2 and 4 < st[-1][4] <= 13 and st[-1][0] == 137, (z, st[-1]))
+    o = g(65); check("empieza la VR con la marca puesta antes", d.v_faking() == 1 and chr(d.s_get()) == "C" and st[-1][1] == 3 and o.count("La VR empieza en 10 segundos") <= 1 and "NOTIF psvr" not in o, (d.v_faking(), chr(d.s_get()), st[-1], o[-500:]))
 else:
     g = nuevo(); a = chr(d.s_get()); o = g(4); b = chr(d.s_get()); z = [x[1] for x in st]; o += g(6); e = chr(d.s_get()); check("arrancando: marca A; con el menu estable: B", (a, b, e) == ("A", "A", "B"), (a, b, e)); check("la Quest sabe que se espera el menu y luego la cuenta atras", set(z) <= {1} and st[-1][1] == 2 and 4 < st[-1][4] <= 13 and st[-1][0] == 137, (z, st[-1]))
     o = g(65); check("empieza la VR con la marca puesta antes", d.v_faking() == 1 and chr(d.s_get()) == "C" and st[-1][1] == 3 and o.count("VR preparada") <= 1 and "NOTIF psvr" not in o, (d.v_faking(), chr(d.s_get()), st[-1], o[-500:]))
@@ -45,7 +45,7 @@ g = nuevo(); d.s_mark(1, 0, 0); d.s_start(); g(12); d.s_mark(1, ord("B"), 1); o 
 # avisos: uno por cambio
 N = lambda o: [l[6:] for l in o.split("\n") if l.startswith("NOTIF ")]
 if __import__('os').environ.get('TFXR_JUEGO') == 'squadrons':
-    g = nuevo(); a = N(g(75)); check("con la app ya abierta: conectada y cuenta atras", a == ["Quest conectada", "La VR empieza en 1 minuto"], a)
+    g = nuevo(); a = N(g(75)); check("con la app ya abierta: conectada y cuenta atras", a == ["Quest conectada", "La VR empieza en 10 segundos"], a)
 else:
     g = nuevo(); a = N(g(75)); check("con la app ya abierta: conectada y cuenta atras", a == ["Quest conectada", "VR preparada"], a)
 g = nuevo(False)
