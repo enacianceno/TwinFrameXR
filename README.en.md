@@ -8,6 +8,8 @@
 
 > **Version 1.1.** Work in progress. Full sessions have been played, but only one person has tested it, on one setup. You need a PS4 that already runs GoldHEN, your own copy of the game and good WiFi. **On-screen messages and menus are in Spanish only**; the ones you need are translated below.
 
+https://github.com/user-attachments/assets/164cbf90-c21b-408f-b83e-b916ad466b2d
+
 ## New: almost everything from the Quest
 
 1. You see your room and **the covers of your supported games**. Point at one and pull the trigger: it opens on the PS4.

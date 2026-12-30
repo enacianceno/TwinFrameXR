@@ -8,6 +8,8 @@
 
 > **Versión 1.1.** En desarrollo. Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN, tu propia copia del juego y una buena red WiFi.
 
+https://github.com/user-attachments/assets/164cbf90-c21b-408f-b83e-b916ad466b2d
+
 ## Lo nuevo: casi todo desde la Quest
 
 Abre TwinFrameXR en la PS4 y en la Quest. A partir de ahí, casi no tocas la consola:
