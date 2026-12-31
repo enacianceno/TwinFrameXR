@@ -71,7 +71,7 @@ En la prueba de Ace Combat 7, la imagen del menú se encontró en 0,6 segundos y
 Lleva los tres plugins nuevos y la app de la Quest 1.50. La app de la PS4 sigue siendo la 0.5.
 
 - **Compresión sin pérdidas** de lo que envía la PS4: la imagen que llega es la misma, bit a bit, y ocupa cerca de la mitad. Añade paquetes de reserva para rehacer los que se pierdan en el centro de la imagen.
-- **Un solo frente:** los juegos y los paneles salen donde se miraba al abrir la app. Comprobado en el visor con Farpoint.
+- **Un solo frente:** los juegos y los paneles salen donde se miraba al abrir la app. Comprobado en el visor con los tres juegos.
 - **Centrar** se hace con el botón Meta; en el menú queda un aviso. Si el juego se queda en negro justo después, la app vuelve al centro anterior (esto solo está probado en el PC).
 - **Farpoint:** al cargar, la GPU va tarde unos segundos y la imagen se quedaba borrosa. Ahora vuelve sola a 65 grados a los 10 segundos.
 - El punto del rayo coincide con su punta.
