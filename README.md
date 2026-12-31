@@ -6,11 +6,20 @@
 
 ### [⬇ Descargar](https://github.com/enacianceno/TwinFrameXR/releases/latest) · [📖 Instalar paso a paso](docs/INSTALACION.md) · [English](README.en.md)
 
-> **Versión 1.1.** En desarrollo. Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN, tu propia copia del juego y una buena red WiFi.
+> **Versión 1.2.** En desarrollo. Se han jugado partidas completas, pero lo ha probado una sola persona con un solo equipo. Necesitas una PS4 que ya tenga GoldHEN, tu propia copia del juego y una buena red WiFi.
 
 https://github.com/user-attachments/assets/164cbf90-c21b-408f-b83e-b916ad466b2d
 
-## Lo nuevo: casi todo desde la Quest
+## Lo nuevo en la 1.2
+
+- **Cerca de la mitad de datos por la red, con la misma imagen.** La PS4 comprime sin pérdidas lo que envía, así que deja más margen al WiFi. No hay que activar nada.
+- **Los juegos aparecen donde abriste la app**, aunque en ese momento mires a otro lado.
+- **Para centrar, mantén pulsado el botón Meta** del mando derecho.
+- **Farpoint** se pone nítido solo unos segundos después de cargar.
+
+[Todas las versiones](docs/VERSIONES.md)
+
+## Casi todo desde la Quest
 
 Abre TwinFrameXR en la PS4 y en la Quest. A partir de ahí, casi no tocas la consola:
 
@@ -25,7 +34,7 @@ Abre TwinFrameXR en la PS4 y en la Quest. A partir de ahí, casi no tocas la con
 |---|---|---|
 | *Star Wars: Squadrons* | CUSA15089, 1.10 | **Funciona.** Partidas completas, la más larga de 35 minutos |
 | *Ace Combat 7* | CUSA07202, 1.00 | **Funciona.** Menús, hangar y misiones, con el juego a 60 imágenes por segundo |
-| *Farpoint* | CUSA04508, 1.00 | **En pruebas.** Se juega: tu mano derecha apunta el arma. Partida más larga: 22 minutos |
+| *Farpoint* | CUSA04508, 1.00 | **Funciona.** Tu mano derecha apunta el arma. Partida más larga: 22 minutos |
 | *No Man's Sky* | CUSA04841 | **En camino.** Ya entra en VR en las pruebas; aún no va en la descarga |
 
 Otra región o versión no entra en VR: sale un aviso y el juego va normal en la TV.
@@ -65,7 +74,7 @@ Son planes, no promesas: no hay fechas.
 
 ## Límites
 
-- **Ritmo y retraso:** unas 30 imágenes por segundo en la Quest, y alrededor de 0,1 segundos desde que mueves la cabeza hasta que llega la imagen. Con mal WiFi, peor. La Quest corrige el giro, pero no lo que se mueve dentro del juego. **Puede marear.**
+- **Ritmo y retraso:** unas 30 imágenes por segundo en la Quest, y alrededor de 0,1 segundos desde que mueves la cabeza hasta que llega la imagen (en *Farpoint*, unos 0,17). Con mal WiFi, peor. La Quest corrige el giro, pero no lo que se mueve dentro del juego. **Puede marear.**
 - **Calidad:** el centro se ve nítido y los lados, menos.
 - **Cabeza:** se envían el giro y los movimientos cortos, hasta unos 35 cm. Es para jugar sentado; no sirve para caminar.
 - **Idioma:** los avisos y el menú solo están en español.

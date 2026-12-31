@@ -81,8 +81,8 @@ static void gg_draw(const GalGl &g, const Gallery &G, const float *tn, const flo
     if (g.line) { const float q[4] = { 0, 0, 0, 1 }, p[3] = { 0, G.LOW + .47f, -G.R }; float m[16]; m_pose(q, p, m); const float w = .52f; quad(m, -w, -w * GL_H / GL_W, w, w * GL_H / GL_W, 1, g.line, 1); }
     for (int h = 0; h < 2; h++) if (G.ray[h].on) {                             // cinta fina que siempre mira al ojo
         const Ray &r = G.ray[h]; float eye[3]; G.in(ep, true, eye); const float *d = r.d, v[3] = { eye[0] - r.o[0], eye[1] - r.o[1], eye[2] - r.o[2] }; float x[3] = { d[1] * v[2] - d[2] * v[1], d[2] * v[0] - d[0] * v[2], d[0] * v[1] - d[1] * v[0] }; const float n = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]); if (n < 1e-4f) continue; for (float &c : x) c /= n;
-        const float m[16] = { x[0], x[1], x[2], 0, d[0], d[1], d[2], 0, 0, 0, 1, 0, r.o[0], r.o[1], r.o[2], 1 }; quad(m, -.003f, .04f, .003f, r.hit >= 0 ? r.len : .9f, 2, g.none, h == G.hand ? .9f : .35f);
-        if (r.hit >= 0) { const float a = G.ang(r.hit), q[4] = { 0, sinf(-a / 2), 0, cosf(a / 2) }, R_ = G.R - .11f * G.pop[r.hit], p[3] = { R_ * sinf(a), r.hit >= G.n ? G.by(r.hit) : G.LOW, -R_ * cosf(a) }; float t[16]; m_pose(q, p, t); quad(t, r.at[0] - .012f, r.at[1] - .012f, r.at[0] + .012f, r.at[1] + .012f, 3, g.none, 1); }
+        const float m[16] = { x[0], x[1], x[2], 0, d[0], d[1], d[2], 0, 0, 0, 1, 0, r.o[0], r.o[1], r.o[2], 1 }; float at[2] = {}, up = 0; const float len = r.hit >= 0 ? G.tip(r, at, &up) : .9f; quad(m, -.003f, .04f, .003f, len, 2, g.none, h == G.hand ? .9f : .35f);
+        if (r.hit >= 0) { const float a = G.ang(r.hit), q[4] = { 0, sinf(-a / 2), 0, cosf(a / 2) }, R_ = G.R - up, p[3] = { R_ * sinf(a), r.hit >= G.n ? G.by(r.hit) : G.LOW, -R_ * cosf(a) }; float t[16]; m_pose(q, p, t); quad(t, at[0] - .012f, at[1] - .012f, at[0] + .012f, at[1] + .012f, 3, g.none, 1); }
     }
     glDisable(GL_BLEND);
 }

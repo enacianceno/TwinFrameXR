@@ -50,7 +50,7 @@ check("un paquete ajeno no se acepta", not d.m_vput(V(9, 9, 9, 1), 24, 5000) and
 d.n_new(); g = lambda i: d.n_v(i); U_, D_, L_, R_, A_, B_ = 1, 2, 4, 8, 16, 32
 check("menu: empieza en Volver, nitidez automatica, sonido en los dos y mandos encendidos", [g(i) for i in (0, 1, 2, 4, 5)] == [0, 0, 0, 0, 1])
 check("A en Volver cierra; izquierda o derecha ahi no hacen nada", d.n_step(R_) == -1 and d.n_step(A_) == 0 and d.n_step(B_) == 0)
-d.n_step(D_); check("centrar", g(0) == 1 and d.n_step(A_) == 1); d.n_step(D_); v = []
+d.n_step(D_); check("centrar es solo un aviso: se salta", g(0) == 2); v = []
 for _ in range(10): d.n_step(R_); v.append(g(2))
 check("nitidez: 1 a 5, los cuatro de la GPU y automatica, y al reves", v == [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] and d.n_step(L_) == -1 and g(2) == 9)
 d.n_step(D_); a = g(3); d.n_step(A_); check("realce", g(3) == 1 - a); d.n_step(D_); d.n_step(R_); check("sonido: solo Quest", g(4) == 1); d.n_step(D_); d.n_step(A_); check("apagar los mandos de la Quest", g(5) == 0)

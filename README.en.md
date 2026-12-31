@@ -6,11 +6,20 @@
 
 ### [⬇ Download](https://github.com/enacianceno/TwinFrameXR/releases/latest) · [📖 Install](#install) · [Español](README.md)
 
-> **Version 1.1.** Work in progress. Full sessions have been played, but only one person has tested it, on one setup. You need a PS4 that already runs GoldHEN, your own copy of the game and good WiFi. **On-screen messages and menus are in Spanish only**; the ones you need are translated below.
+> **Version 1.2.** Work in progress. Full sessions have been played, but only one person has tested it, on one setup. You need a PS4 that already runs GoldHEN, your own copy of the game and good WiFi. **On-screen messages and menus are in Spanish only**; the ones you need are translated below.
 
 https://github.com/user-attachments/assets/164cbf90-c21b-408f-b83e-b916ad466b2d
 
-## New: almost everything from the Quest
+## New in 1.2
+
+- **About half the network data, same image.** The PS4 now compresses what it sends without loss, which leaves more room on your WiFi. Nothing to turn on.
+- **Games appear where you opened the app**, even if you are looking elsewhere at that moment.
+- **To recenter, hold the Meta button** on the right controller.
+- **Farpoint** becomes sharp by itself a few seconds after loading.
+
+**Updating from 1.1:** close the game, copy the new `data` folder over the old one and install the Quest app on top. The PS4 app and `plugins.ini` do not change.
+
+## Almost everything from the Quest
 
 1. You see your room and **the covers of your supported games**. Point at one and pull the trigger: it opens on the PS4.
 2. In *Ace Combat 7* you see **the game's own menu inside the Quest** and choose VR there with your controllers.
@@ -23,7 +32,7 @@ https://github.com/user-attachments/assets/164cbf90-c21b-408f-b83e-b916ad466b2d
 |---|---|---|
 | *Star Wars: Squadrons* | CUSA15089, 1.10 | **Works.** Full sessions, the longest one 35 minutes |
 | *Ace Combat 7* | CUSA07202, 1.00 | **Works.** Menus, hangar and missions, with the game at 60 fps |
-| *Farpoint* | CUSA04508, 1.00 | **Being tested.** Playable: your right hand aims the gun. Longest session: 22 minutes |
+| *Farpoint* | CUSA04508, 1.00 | **Works.** Your right hand aims the gun. Longest session: 22 minutes |
 | *No Man's Sky* | CUSA04841 | **On the way.** It enters VR in our tests; not in the download yet |
 
 Any other region or version will not enter VR: you get a notice and the game runs normally on the TV. Tested only on a PS4 Slim (firmware 14.00, GoldHEN) and a Meta Quest 3S.
@@ -40,7 +49,7 @@ Any other region or version will not enter VR: you get a notice and the game run
 
 ## Limits
 
-- **Frame rate and delay:** about 30 images per second on the Quest and around 0.1 seconds of delay; worse on bad WiFi. **It can cause motion sickness.**
+- **Frame rate and delay:** about 30 images per second on the Quest and around 0.1 seconds of delay (about 0.17 in *Farpoint*); worse on bad WiFi. **It can cause motion sickness.**
 - **Image:** sharp in the center, softer at the sides.
 - **Head movement:** rotation plus short movements, up to about 35 cm. Made for seated play.
 - **Sound:** stereo. Voice chat and the controller speaker are not sent.
@@ -49,7 +58,7 @@ Any other region or version will not enter VR: you get a notice and the game run
 
 ## Install
 
-It is done once and takes about half an hour. Download and unzip `TwinFrameXR-v1.1.zip` first.
+It is done once and takes about half an hour. Download and unzip `TwinFrameXR-v1.2.zip` first.
 
 1. **Back up your saved data** to a USB drive from the PS4 settings.
 2. **PS4 app:** copy `ps4/TwinFrameXR_lanzador.pkg` to the root of a USB drive (exFAT or FAT32) and plug it into the PS4. Load GoldHEN and install the file with **Package Installer** (in GoldHEN's own menu or in **Debug Settings → Game**, depending on the version).
@@ -75,7 +84,7 @@ Best results: PS4 wired to the router, Quest on 5 GHz WiFi in the same room as t
 ## Play
 
 1. Load GoldHEN and open **TwinFrameXR** on the PS4. Keep the DualShock 4 on.
-2. Open **TwinFrameXR** on the Quest while looking straight ahead. It finds the PS4 by itself.
+2. Open **TwinFrameXR** on the Quest while facing the way you want to play: games will appear there. It finds the PS4 by itself.
 3. Point at a game and pull the trigger. It can take a minute to open.
    - **Squadrons** and **Farpoint** enter VR by themselves. If the game asks for a button, press it on the DualShock 4.
    - **Ace Combat 7:** its menu appears on a large screen. Choose VR there.
@@ -88,12 +97,13 @@ Best results: PS4 wired to the router, Quest on 5 GHz WiFi in the same room as t
 | D-pad | Hold menu and tilt the right stick |
 | Touchpad | Hold menu and press A (center), X (left) or B (right) |
 | TwinFrameXR menu | Hold menu for just over 1 second |
+| Recenter the view | Hold the Meta button on the right controller |
 
 The DualShock 4 keeps working at the same time.
 
 | Menu entry | Meaning |
 |---|---|
-| Centrar la vista | Recenter the view |
+| Para centrar: mantén pulsado el botón Meta… | Only a reminder: hold the Meta button to recenter |
 | Nitidez | Sharpness. Leave it on **Automática** |
 | Sonido | Sound: Quest, TV or both |
 | Mover la cabeza en la cabina | Head movement on or off |
@@ -110,6 +120,7 @@ The DualShock 4 keeps working at the same time.
 | «Versión no compatible» | Your game is a different version. There is no fix for now |
 | «VR en pausa por seguridad» (VR paused for safety) | The game was cut off last time. With the game open, open the app, press A and confirm with A. Then close and reopen the game |
 | Blurry image, stutter, sound gaps | Usually WiFi. Move closer to the router and wire the PS4 |
+| Black screen while a game closes | Wait a minute. Do not press the power button repeatedly: it can turn the console off |
 | The game does not start properly | Turn off **Enable Plugins Loader** and open it again |
 
 **Uninstall:** close the game, restore your copy of `plugins.ini`, delete the `.prx` files and `/data/psvrquest/`, and remove the apps from the PS4 and the Quest. The plugin does not change the game, your saved data or the firmware.

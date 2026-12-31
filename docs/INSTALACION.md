@@ -7,7 +7,7 @@ Lee la guía entera antes de empezar. La primera vez se tarda alrededor de media
 | Necesitas | Detalle |
 |---|---|
 | Una PS4 con **GoldHEN** ya funcionando | Probado solo en una PS4 Slim con firmware 14.00. Este proyecto no explica cómo modificar la consola |
-| **Tu propia copia** de uno de los juegos | *Star Wars: Squadrons* **CUSA15089**, versión 1.10. *Ace Combat 7* **CUSA07202**, versión 1.00. *Farpoint* **CUSA04508**, versión 1.00 (en pruebas) |
+| **Tu propia copia** de uno de los juegos | *Star Wars: Squadrons* **CUSA15089**, versión 1.10. *Ace Combat 7* **CUSA07202**, versión 1.00. *Farpoint* **CUSA04508**, versión 1.00 |
 | Unas **Meta Quest** con el modo de desarrollador activado | Probado solo en unas Quest 3S |
 | WiFi de 5 GHz | Lo mejor es la PS4 por cable al router y la Quest en la misma habitación que el router |
 | Una memoria USB en exFAT o FAT32 | Para instalar la app de la PS4 y copiar tu partida |
@@ -23,7 +23,7 @@ En la PS4: **Ajustes → Gestión de datos guardados de la aplicación**, y cóp
 
 ## 3. Descarga y descomprime
 
-Baja `TwinFrameXR-v1.1.zip` de [Descargas](https://github.com/enacianceno/TwinFrameXR/releases/latest) y descomprímelo. Dentro hay:
+Baja `TwinFrameXR-v1.2.zip` de [Descargas](https://github.com/enacianceno/TwinFrameXR/releases/latest) y descomprímelo. Dentro hay:
 
 | Archivo | Para qué |
 |---|---|
@@ -89,12 +89,12 @@ La PS4 se busca sola: no hay que escribir su dirección.
 
 1. Enciende la PS4 y **carga GoldHEN**. Hay que hacerlo cada vez que la consola se apaga del todo.
 2. Abre **TwinFrameXR** en la PS4. Deja el DualShock 4 encendido.
-3. Ponte la Quest y abre **TwinFrameXR** mirando al frente. Verás tu habitación y las portadas de tus juegos.
+3. Ponte la Quest y abre **TwinFrameXR** mirando hacia donde quieras jugar: los juegos saldrán ahí. Verás tu habitación y las portadas de tus juegos.
 4. Apunta a un juego y aprieta el gatillo. Puede tardar un minuto en abrirse.
 5. Según el juego:
    - **Squadrons:** entra solo. Si pide pulsar un botón, usa el DualShock 4. La VR empieza unos 10 segundos después de llegar al menú principal.
    - **Ace Combat 7:** aparece el menú del juego en una pantalla grande. Muévete con los mandos y elige la VR. A los 20 segundos el juego pasa a 60 imágenes por segundo; si tu consola no llega, vuelve solo a 30.
-   - **Farpoint** (en pruebas): entra solo. La mano derecha apunta el arma y el gatillo dispara.
+   - **Farpoint:** entra solo. La mano derecha apunta el arma y el gatillo dispara. Al cargar puede verse borroso unos 10 segundos.
 
 También puedes abrir el juego desde el menú de la PS4, como siempre. Si no abres la app de la Quest, el juego va normal en la TV.
 
@@ -109,10 +109,10 @@ El botón de menú (☰) es el del mando izquierdo de la Quest. El DualShock 4 s
 | Cruceta | Mantén menú e inclina el joystick derecho |
 | Panel táctil | Mantén menú y pulsa A (centro), X (izquierda) o B (derecha) |
 | Menú de TwinFrameXR | Mantén menú algo más de 1 segundo |
+| Centrar la vista | Mantén pulsado el botón Meta del mando derecho |
 
 En el menú de TwinFrameXR puedes:
 
-- centrar la vista;
 - cambiar la nitidez (déjala en **Automática** si no sabes cuál elegir);
 - elegir si suena la Quest, la TV o las dos;
 - activar o quitar el movimiento de la cabeza en la cabina;
@@ -141,15 +141,23 @@ En el menú de TwinFrameXR puedes:
 | No entra en VR y no sale ningún error | Comprueba que `config.txt` está en su carpeta y contiene `spoof=1` |
 | «VR en pausa por seguridad» | El juego se cortó la última vez. Con el juego abierto, abre la app, pulsa A y confirma con A. Después cierra y abre el juego |
 | Imagen borrosa, tirones o cortes de sonido | Pon la nitidez en Automática. Casi siempre es el WiFi: acércate al router, usa 5 GHz y conecta la PS4 por cable |
+| La pantalla se queda en negro al cerrar un juego | Espera un minuto. No pulses varias veces el botón de encendido: puede apagar la consola |
 | La imagen se congela | Cierra el juego con el botón PS. Si no responde, mantén unos 10 segundos el botón de encendido de la PS4 |
 | Mareo | Para y descansa. Ayuda jugar sentado y en ratos cortos |
 | `adb` dice que la firma no coincide | Tenías otra versión de la app con otra firma: desinstálala y vuelve a instalar |
 | El juego no abre bien | Apaga «Enable Plugins Loader» en GoldHEN y ábrelo otra vez |
 
+## Actualizar desde la 1.1
+
+1. Cierra el juego. Arrastra la carpeta `data` nueva a la PS4, como en el paso 5, y acepta sobrescribir.
+2. Instala la app de la Quest encima de la anterior (`adb install -r TwinFrameXR.apk`).
+
+La app de la PS4 y `plugins.ini` no cambian. Actualiza las dos partes: si solo cambias una funciona, pero sin la compresión.
+
 ## Actualizar desde la 1.0
 
 1. Cierra el juego. Arrastra la carpeta `data` nueva a la PS4, como en el paso 5, y acepta sobrescribir.
-2. Instala la app de la PS4 (paso 4): es nueva en la 1.1.
+2. Instala la app de la PS4 (paso 4): la 1.0 no la llevaba.
 3. Instala la app de la Quest encima de la anterior (`adb install -r TwinFrameXR.apk`).
 
 `plugins.ini` solo hay que tocarlo si vas a añadir Farpoint. Actualiza las tres partes a la vez.

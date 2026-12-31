@@ -66,6 +66,27 @@ Lleva los plugins 1.46 (Squadrons), 0.14 (Ace Combat 7) y 0.14 (Farpoint, en pru
 
 En la prueba de Ace Combat 7, la imagen del menú se encontró en 0,6 segundos y tardó 42 ms de media en leerse. Ninguna de las 238 imágenes quedó a medias.
 
+## v1.2 (30-12-2026)
+
+Lleva los tres plugins nuevos y la app de la Quest 1.50. La app de la PS4 sigue siendo la 0.5.
+
+- **Compresión sin pérdidas** de lo que envía la PS4: la imagen que llega es la misma, bit a bit, y ocupa cerca de la mitad. Añade paquetes de reserva para rehacer los que se pierdan en el centro de la imagen.
+- **Un solo frente:** los juegos y los paneles salen donde se miraba al abrir la app. Comprobado en el visor con Farpoint.
+- **Centrar** se hace con el botón Meta; en el menú queda un aviso. Si el juego se queda en negro justo después, la app vuelve al centro anterior (esto solo está probado en el PC).
+- **Farpoint:** al cargar, la GPU va tarde unos segundos y la imagen se quedaba borrosa. Ahora vuelve sola a 65 grados a los 10 segundos.
+- El punto del rayo coincide con su punta.
+
+| Medida (30-12-2026, una partida de cada uno) | Squadrons | Ace Combat 7 | Farpoint |
+|---|---|---|---|
+| Duración | 14 min | 20 min | 14 min |
+| Imágenes por segundo en la Quest | 28,3 | 29,6 | 29,7 |
+| Retraso | 103 ms | 103 ms | 173 ms |
+| Paquetes perdidos | 0 de 2,7 millones | 0 de 4,2 millones | 0 de 3,3 millones |
+| Datos enviados, frente a enviarlos sin comprimir | 39 % | 45 % | 56 % |
+| Comprimir cada ojo, de media | 2,8 ms | 3,4 ms | 3,2 ms |
+
+**La PS4 estaba conectada por cable a la red de casa** y la Quest por WiFi. En las medidas anteriores la PS4 iba por WiFi, así que la mejora en paquetes perdidos no se debe solo a la compresión. Hubo algún corte breve de sonido. La partida de Farpoint es anterior al arreglo de la carga, que se probó después en una partida corta.
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
@@ -75,6 +96,7 @@ Se ha comprobado compilando cada versión desde este repositorio:
 - **v1.0:** los dos plugins son idénticos, byte a byte, a los compilados para la consola. La app tiene el mismo contenido que la instalada; cambia la firma.
 
 - **v1.1:** los tres plugins son idénticos, byte a byte, a los instalados. La app de la Quest tiene el mismo contenido y cambia la firma. El programa de la app de la PS4 es idéntico.
+- **v1.2:** los tres plugins son idénticos, byte a byte, a los instalados. La app de la Quest tiene el mismo contenido y cambia la firma. La app de la PS4 es el mismo archivo que en la 1.1.
 
 Lo que sí se cambió, sin efecto en los compilados:
 

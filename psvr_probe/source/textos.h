@@ -42,6 +42,7 @@
 // --- menu de la Quest ---
 #define TX_M_BACK   "Volver al juego"
 #define TX_M_CENTER "Centrar la vista"
+#define TX_M_META   "Para centrar: mantén pulsado el botón Meta del mando derecho"
 #define TX_M_LEVEL  "Nitidez"
 #define TX_M_SHARP  "Realce"
 #define TX_M_SOUND  "Sonido"

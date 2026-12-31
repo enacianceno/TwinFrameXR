@@ -13,6 +13,8 @@ static int64_t lw_gold(uint64_t c, void *d) { (void)c; (void)d; lw_calls++; retu
 static int32_t sceLncUtilGetAppId(const char *t) { (void)t; return -1; } static int32_t sceSystemServiceKillApp(uint32_t a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; return 0; } static int32_t sceLncUtilLaunchApp(const char *t, const char **a, lw_param *p) { (void)t; (void)a; (void)p; return 1; }
 static void sceKernelUsleep(unsigned);
 #endif
+static uint64_t lim_ = 24500; __declspec(dllexport) uint64_t *lim_p(void) { return &lim_; }      // limite de tiempo de una lectura de la GPU, cambiable para simular una carga lenta
+#define GL_DONE_US lim_
 #include "fakeplan.h"
 int _fltused;
 #define X __declspec(dllexport)

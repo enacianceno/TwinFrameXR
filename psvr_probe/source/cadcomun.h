@@ -11,8 +11,9 @@
 #define CAD_LEVELS 5                       // 1: 1/8 entero; 2: 1/8 y centro a 1/2; 3: 1/4 entero (288x324); 4: 1/8 y centro de 288x320 sin reducir (33 grados); 5: igual con 384x432 (43 grados)
 #define CAD_FLAT   6                       // pantalla plana de las cargas: una sola imagen, a 1/4 (480x270). La elige la PS4, no se puede pedir
 #define CAD_GPU    7                       // 7 a 10 en los paquetes son los niveles 6 a 9: centro de 55, 60, 65 y 82 grados a 5/6 de la resolucion, en ETC2, leido por la GPU (gpulec.h)
-#define CAD_TOP    10
-#define CAD_RANKS  9                       // niveles que se pueden pedir
+#define CAD_TOP    12                      // 11 y 12 (niveles 10 y 11), centro de 62 y 67 grados a la resolucion del juego, SIN reducir
+#define CAD_RANKS  11
+#define CAD_MENU   9                       // los que ensena el menu: los nuevos solo los usan los perfiles
 #define CAD_BLKS   160u                    // bloques por paquete: 1280 bytes
 #define CAD_ROWS   640
 #define CAD_MAXBLK 66560
@@ -92,8 +93,11 @@ static bool cad_make(cad_geo *g, uint32_t level, uint32_t w, uint32_t h, const f
         return true;
     }
     if (level >= CAD_GPU && level <= CAD_TOP) {
-        static const uint8_t gw[4] = { 13, 15, 16, 22 }, gh[4] = { 14, 15, 16, 22 }, div[4] = { 4, 4, 4, 8 }; uint32_t k = level - CAD_GPU, cw = gw[k] * 32u, ch = gh[k] * 32u; int gy;
-        g->vw = (w * 5 / 6) & ~3u; g->vh = (h * 5 / 6) & ~3u; if (w > 1160 || h > 1300 || g->vw < cw || g->vh < ch) return false;      // la memoria de salida esta medida para 1152x1296
+        static const uint8_t gw[6] = { 13, 15, 16, 22, 18, 20 }, gh[6] = { 14, 15, 16, 22, 18, 20 }, div[6] = { 4, 4, 4, 8, 4, 4 };
+        uint32_t k = level - CAD_GPU, cw = gw[k] * 32u, ch = gh[k] * 32u; int gy;
+        g->vw = (w * 5 / 6) & ~3u; g->vh = (h * 5 / 6) & ~3u;
+        if (k >= 4) { g->vw = w & ~3u; g->vh = h & ~3u; }
+        if (w > 1160 || h > 1300 || g->vw < cw || g->vh < ch) return false;      // la memoria de salida esta medida para 1152x1296
         g->nz = 2; g->ctr = cw / 4 * (ch / 4); g->z[0].x0 = g->z[0].y0 = g->z[1].x0 = g->z[1].y0 = 0; g->z[0].step = div[k]; g->z[1].step = 1; g->z[0].nx = (uint16_t)((w / div[k]) & ~3u); g->z[0].ny = (uint16_t)((h / div[k]) & ~3u); g->z[1].nx = (uint16_t)cw; g->z[1].ny = (uint16_t)ch;
         gy = (int)((uv[3] * (float)g->vh - (float)ch * .5f) / 32.f + .5f); g->gy = gy < 0 ? 0 : (uint32_t)gy; while (g->gy * 32 + ch > g->vh) g->gy--;
         for (uint32_t e = 0; e < 2; e++) {
@@ -164,3 +168,4 @@ static __attribute__((unused)) void cad_dec(uint64_t v, uint8_t *o, uint32_t pit
     for (int k = 0; k < 3; k++) { c[1][k] = (uint8_t)((2 * c[0][k] + c[3][k]) / 3); c[2][k] = (uint8_t)((c[0][k] + 2 * c[3][k]) / 3); }
     for (int i = 0; i < 16; i++) { const uint8_t *q = c[v >> (32 + 2 * i) & 3]; uint8_t *w = o + (uint32_t)(i / 4) * pitch + (i % 4) * 4; w[0] = q[0]; w[1] = q[1]; w[2] = q[2]; w[3] = 255; }
 }
+#include "iqtrans.h"

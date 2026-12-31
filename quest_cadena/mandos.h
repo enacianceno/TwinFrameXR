@@ -94,9 +94,11 @@ struct Menu {
             return -1;
         }
         if (nav & NAV_BACK) return MN_BACK;
-        if (nav & (NAV_UP | NAV_DOWN)) { sel += nav & NAV_UP ? -1 : 1; if (sel < 0) sel = 0; if (sel >= MN_N) sel = MN_N - 1; return -1; }
+        if (nav & (NAV_UP | NAV_DOWN)) { sel += nav & NAV_UP ? -1 : 1; if (sel < 0) sel = 0; if (sel >= MN_N) sel = MN_N - 1;
+            if (sel == MN_CENTER) sel = nav & NAV_UP ? MN_BACK : MN_LEVEL;      // v1.50: esa linea es solo un aviso; se centra con el boton Meta
+            return -1; }
         int d = nav & NAV_LEFT ? -1 : nav & (NAV_RIGHT | NAV_OK) ? 1 : 0; if (!d) return -1;
-        if (sel == MN_LEVEL) want = (uint32_t)((int)want + d + CAD_RANKS + 1) % (CAD_RANKS + 1);
+        if (sel == MN_LEVEL) want = (uint32_t)((int)want + d + CAD_MENU + 1) % (CAD_MENU + 1);
         else if (sel == MN_SHARP) sharp = !sharp;
         else if (sel == MN_SOUND) sound = (sound + d + 3) % 3;
         else if (sel == MN_PADS) pads = !pads;

@@ -124,13 +124,14 @@ static bool pn_draw(JNIEnv *e, Panel &p, int page, int state, const Menu *mn, co
             pn_name(g, k["nombre"], 700, 85, 56, WH, VI); float y = 115;
             for (int i = 0; i < MN_N; i++, y += 46) {
                 if (i == MN_EXIT) { pn_rect(g, 110, y + 10, 1290, y + 13, 0xff5a3038); y += 24; }      // aparte del resto
+                if (i == MN_CENTER) { pn_text(g, TX_M_META, 145, y + 1, 1145, 34, VI, false, false); continue; }
                 bool on = i == mn->sel; if (on) pn_round(g, 110, y, 1290, y + 44, 14, 0, i == MN_EXIT ? 0xff5a2028 : 0xff1d2a44);
                 std::string v = i == MN_LEVEL ? mn->want > CAD_LEVELS ? std::string(TX_V_CENTER) + (mn->want == 6 ? "55°" : mn->want == 7 ? "60°" : mn->want == 8 ? "65°" : "82° (!)") : mn->want ? std::to_string(mn->want) + TX_V_OF5 : TX_V_AUTO : i == MN_SHARP ? mn->sharp ? TX_V_YES : TX_V_NO : i == MN_MOVE ? mn->move ? TX_V_YES : TX_V_NO : i == MN_AREA ? mn->area ? TX_V_YES : TX_V_NO : i == MN_REST ? mn->rest ? TX_V_YES : TX_V_NO : i == MN_SOUND ? so[mn->sound] : i == MN_PADS ? mn->pads ? TX_V_YES : TX_V_DS4 : "";
                 pn_text(g, nm[i], 145, y + 1, 640, 34, i == MN_EXIT ? 0xffff8f8f : on ? CY : WH, on, false); if (!v.empty()) pn_text(g, on ? "<  " + v + "  >" : v, 790, y + 1, 470, 34, on ? CY : GR, on);
             }
             pn_text(g, TX_H_MENU, 100, 672, 1200, 32, VI);
             if (mn->mins) { char s[64]; snprintf(s, sizeof s, TX_H_PLAYED, mn->mins / 60, mn->mins % 60); pn_text(g, s, 900, 40, 400, 30, GR); }
-            if (mn->want == CAD_RANKS) pn_text(g, TX_H_82, 100, 745, 1200, 34, 0xffffd27a); else
+            if (mn->want == CAD_MENU) pn_text(g, TX_H_82, 100, 745, 1200, 34, 0xffffd27a); else
             pn_text(g, TX_H_PADS, 100, 745, 1200, 32, GR);
             }
         } else if (page == 0) {

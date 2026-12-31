@@ -70,6 +70,12 @@ X void z_mark(uint64_t t, int dark) { Z.mark(K, B, t, dark); }
 X void z_drop() { Z.drop(); }
 X int z_step(const float *w, int ok, int dark, uint64_t t) { return Z.step(K, B, w, ok, dark, t); }
 X void z_get(float *o) { for (int i = 0; i < 4; i++) o[i] = K.ref[i]; for (int i = 0; i < 3; i++) o[4 + i] = B.at[i]; o[7] = B.set; }
+static char mf[sizeof(Front)] __attribute__((aligned(16)));
+#define FR (*(Front *)mf)
+X void f_new() { new (mf) Front(); }
+X int f_first(const float *q) { return FR.first(K, q); }
+X int f_hold(int vr, uint64_t t) { return FR.hold(vr != 0, t); }
+X void z_move(const float *q, const float *p) { Z.move(q, p); }
 #include "../../quest_cadena/area.h"
 static char mw_[sizeof(Area)] __attribute__((aligned(16)));
 #define AR (*(Area *)mw_)

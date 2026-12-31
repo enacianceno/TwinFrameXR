@@ -23,12 +23,16 @@ typedef struct {
 } rx_img;
 static void rx_copy(rx_img *o, const rx_img *i) { memcpy(o, i, __builtin_offsetof(rx_img, px) + (i->level >= CAD_GPU ? sizeof i->etc : sizeof i->px)); }
 static uint64_t *rx_blk(rx_img *o, int e, int z) { return z ? o->etc.z1[e] : o->etc.z0[e]; }
+typedef struct { uint32_t map[(CAD_MAXBLK + 31) / 32], cen[2]; uint64_t last[2]; uint16_t n[2], nc[2], got[2], top[2]; uint8_t ng[2], raw[2], par[2][IQ_NG], in[2][IQ_NG]; bool on; uint8_t acc[2][IQ_NG][IQ_XH + IQ_PAY + 8]; } rx_iq;
 // Dos imagenes abiertas a la vez: la que llega y la anterior, que puede estar esperando paquetes pedidos otra vez.
-typedef struct { rx_img img; bool open; uint8_t seen[CAD_MAXPK], times[CAD_MAXPK]; uint64_t asked[CAD_MAXPK], came[CAD_MAXPK], first_at, last_pk; int64_t quick; uint32_t top, shown_got; } rx_slot;
+typedef struct { rx_img img; bool open; uint8_t seen[CAD_MAXPK], times[CAD_MAXPK]; uint64_t asked[CAD_MAXPK], came[CAD_MAXPK], first_at, last_pk; int64_t quick; uint32_t top, shown_got;
+    rx_iq iq;
+} rx_slot;
 typedef struct {
     rx_slot sl[2];
     uint32_t got, lost, frames, partial, bad, last_done, max_sent, first; bool started;
     uint32_t dup, late, old, held; uint32_t win[RX_WIN / 32];      // repetidos; llegados tras darse por perdidos; de una imagen ya cerrada; imagenes que no se ensenaron
+    uint32_t iqfix, iqbad;                        // paquetes rehechos con la paridad y paquetes con la suma mal
     uint32_t asks, asked, saved;                  // peticiones, paquetes pedidos y paquetes que llegaron gracias a ellas
     int64_t base[2]; uint64_t base_at; uint32_t queue, queue1;      // v1.37: cola en la red (rx_queue)
     uint64_t last_out, t_us[256]; uint32_t t_seq[256];      // hora de cada giro enviado
@@ -37,11 +41,13 @@ static bool rx_ok_q(const float *q) { float s = q[0] * q[0] + q[1] * q[1] + q[2]
 // Nunca se mezclan imagenes de momentos distintos. Una incompleta se guarda (la Quest sigue girando la ultima completa) y solo se ensena si
 // llevamos RX_HOLD_US sin ninguna nueva y falta poco: lo que falta se rellena con la misma imagen, mas borroso pero del mismo instante.
 #define RX_HOLD_US 70000
-static bool rx_have(const rx_slot *s, uint32_t blk) { return s->seen[blk / CAD_BLKS]; }
+#include "iqrx.h"
+static bool rx_have(const rx_slot *s, uint32_t blk) { return s->iq.on ? iq_got(s, blk) : s->seen[blk / CAD_BLKS]; }
 // v1.37: el centro de los dos ojos esta entero (niveles de la GPU).
 static bool rx_center(const rx_slot *s)
 {
     if (s->img.level < CAD_GPU) return false;
+    if (s->iq.on) return iq_center(s);
     for (uint32_t i = 0; i < s->img.want; i++) if (cad_mid(&s->img.g, i) && !s->seen[i]) return false;
     return true;
 }
@@ -211,6 +217,8 @@ static int rx_packet(rx_state *st, const uint8_t *b, int32_t n, uint64_t now, rx
     cad_img_pkt p; int r = 0;
     if (n < (int32_t)sizeof p) { st->bad++; return 0; }
     memcpy(&p, b, sizeof p);
+    const bool iq = p.magic == CAD_MAGIC_I || p.magic == CAD_MAGIC_X; static bool ready;
+    if (iq) { if (!ready && !(ready = iq_init(iq_len))) return 0; if (p.key != CAD_KEY || p.level < CAD_GPU || p.level > CAD_TOP || !p.count || p.count > IQ_MAXEP || p.idx >= p.count || n > (int32_t)(sizeof p + IQ_XH + IQ_PAY + 4) || !rx_ok_q(p.q) || p.w < 16 || p.h < 16 || p.w > 2048 || p.h > 1536) { st->bad++; return 0; } } else
     if (p.magic != CAD_MAGIC_F || p.key != CAD_KEY || !p.count || p.count > CAD_MAXPK || p.idx >= p.count || p.blocks > CAD_BLKS || n != (int32_t)(sizeof p + p.blocks * 8u) || !rx_ok_q(p.q) || p.w < 16 || p.h < 16 || p.w > 2048 || p.h > 1536) { st->bad++; return 0; }
     // perdidas por numero de paquete, tolera desorden
     if (!rx_count(st, p.sent)) return 0;
@@ -228,9 +236,12 @@ static int rx_packet(rx_state *st, const uint8_t *b, int32_t n, uint64_t now, rx
         { rx_slot *o = s == &st->sl[0] ? &st->sl[1] : &st->sl[0]; if (o->img.want && o->quick != INT64_MAX) { rx_queue(st, o->quick, now); o->quick = INT64_MAX; } }
         s->open = true; s->quick = INT64_MAX; s->shown_got = 0; s->top = 0; s->first_at = now; memset(s->seen, 0, sizeof s->seen); memset(s->times, 0, sizeof s->times);
         w->frame = p.frame; w->headseq = p.headseq; w->level = p.level; w->w = p.w; w->h = p.h; w->read_us = p.read_us; w->age_us = p.age_us; w->game_us = p.game_us; w->got = 0; w->want = p.count; w->at = now;
+        iq_open(s); memset(s->iq.acc, 0, sizeof s->iq.acc); s->iq.on = iq; if (iq) w->game_us &= 0xffffff;
         memcpy(w->t0, p.t0, sizeof w->t0); memcpy(w->q, p.q, sizeof w->q); memcpy(w->uv, p.uv, sizeof w->uv);
     }
     rx_img *w = &s->img;
+    if (iq != s->iq.on) return r;
+    if (iq) { iq_take(st, s, &p, b + sizeof p, (uint32_t)n - (uint32_t)sizeof p, now); } else {
     if (s->seen[p.idx] || p.count != w->want || p.count != cad_count(&w->g) || p.first != p.idx * CAD_BLKS || p.blocks != cad_in(&w->g, p.idx)) return r;
     if (!s->times[p.idx]) { int64_t d = (int64_t)now - (int64_t)((uint64_t)p.t0[1] << 32 | p.t0[0]) - (int64_t)p.age_us; if (d < s->quick) s->quick = d; }      // los reenviados no cuentan
     s->seen[p.idx] = 1; s->came[p.idx] = now; w->got++; s->last_pk = now; if (p.idx + 1u > s->top) s->top = p.idx + 1u; st->saved += s->times[p.idx] != 0; w->read_us = p.read_us; w->age_us = p.age_us;
@@ -244,6 +255,7 @@ static int rx_packet(rx_state *st, const uint8_t *b, int32_t n, uint64_t now, rx
         uint32_t at = p.first + k; while (at >= w->g.row[i].base + w->g.row[i].n) i++;
         const cad_row *q = &w->g.row[i]; uint32_t x = (q->b0 + at - q->base) * 4u, y = q->y * 4u; uint64_t v; memcpy(&v, b + sizeof p + k * 8, 8);
         if (x + 4 <= RX_W && y + 4 <= RX_H) cad_dec(v, &w->px[q->eye][q->zone][y][x][0], RX_W * 4);
+    }
     }
     if (w->got == w->want && !r) {
         rx_slot *o = s == &st->sl[0] ? &st->sl[1] : &st->sl[0];
@@ -272,6 +284,7 @@ static bool rx_ask(rx_state *st, uint64_t now, cad_nack_pkt *o)
         rx_slot *s = rx_old(st); if (!s) return false;
         if (z) { s = s == &st->sl[0] ? &st->sl[1] : &st->sl[0]; if (!s->open) return false; }
         if (now > s->first_at + RX_LATE_US || s->img.got == s->img.want) continue;
+        if (s->iq.on) { if (iq_ask(st, s, now, o)) return true; continue; }
         uint64_t idle = now > s->last_pk ? now - s->last_pk : 0; uint32_t half = s->img.g.half / CAD_BLKS, end = s->top;
         if (idle > 6000) end = half && s->top < half ? half : half && s->top == half ? idle > 26000 ? s->img.want : half : s->img.want;      // el ojo derecho sale un fotograma despues
         memset(o, 0, sizeof *o); uint32_t max = s->img.want / 4 + 4;

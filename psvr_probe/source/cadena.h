@@ -253,10 +253,13 @@ static uint64_t cad_src[2], cad_ok[8], cad_t0; static uint32_t cad_pitch, cad_sw
 static uint32_t cad_sent_pk, cad_sent_fr, cad_err_pk, cad_aborts, cad_badtex, cad_late_n;
 typedef struct { uint64_t read, age; uint32_t n, max, late, got0, lost0, got1, lost1; } cad_stat; static cad_stat cad_s[CAD_TOP + 1];
 static uint32_t cad_down, cad_fps_n[CAD_RANKS + 1]; static uint64_t cad_fps_us[CAD_RANKS + 1];
+static void iq_off(uint32_t i);
 static bool cad_flip(void)                                 // la otra; false: aun se esta enviando
 {
     cad_slot *s = &cad_sl[cad_cur ^ 1]; if (s->busy) return false;
-    s->frame = 0; s->bad = 0; s->sent = s->again = 0; __atomic_thread_fence(__ATOMIC_SEQ_CST); cad_cur ^= 1; return true;
+    s->frame = 0; s->bad = 0; s->sent = s->again = 0;
+    iq_off((uint32_t)(s - cad_sl));
+    __atomic_thread_fence(__ATOMIC_SEQ_CST); cad_cur ^= 1; return true;
 }
 static void cad_forget(void) { cad_nok = 0; }                      // las texturas cambiaron: hay que volver a comprobarlas
 static bool cad_known(uint64_t a, uint64_t n)
@@ -492,12 +495,15 @@ static void cad_ship(cad_slot *s, uint32_t from, uint32_t to, uint32_t group, ui
         if ((i & (group - 1)) == group - 1) hs.sleep_us(rest);      // en rafagas cortas
     }
 }
+#include "iqenvio.h"
+static void iq_off(uint32_t i) { iq_ey[i][0].on = iq_ey[i][1].on = 0; }
 // La Quest pide los paquetes que le faltan. Como mucho una cuarta parte de la imagen, y solo si sigue guardada.
 static void cad_again(const cad_nack_pkt *p, uint32_t ip, uint64_t t)
 {
     if (p->key != CAD_KEY || ip != cad_ip || !cad_alive(t) || !hs_faking()) { cad_rx_bad++; return; }
     cad_slot *s = NULL; for (int i = 0; i < 2; i++) if (cad_sl[i].frame && cad_sl[i].frame == p->frame) s = &cad_sl[i];
     cad_re_ask++; if (!s) { cad_re_old++; return; }
+    if (iq_again(s, p, ip)) return;
     uint8_t buf[sizeof(cad_img_pkt) + CAD_BLKS * 8] __attribute__((aligned(16))); uint32_t max = cad_count(&s->g) / 4 + 4;
     // v1.37: primero el centro de los dos ojos, y en grupos de 4 para no dar otro golpe a una red que ya va llena.
     for (uint32_t w = 0, k = 0; w < 2; w++) for (uint32_t i = 0; i < CAD_MAXPK && i < s->sent && s->again < max; i++) if ((p->bits[i / 32] >> (i & 31) & 1) && cad_mid(&s->g, i) != (w != 0)) {
@@ -552,7 +558,9 @@ static uint32_t cad_early; static uint64_t cad_calm = CAD_CALM_US;
 #ifdef CAD_TEST
 static uint32_t cad_fixed; static uint32_t cad_noimg;                 // solo en el banco: nivel fijo, para medir el envio sin que cambie nada mas
 #endif
-static const char *cad_deg(uint32_t l) { static const char *const n[] = { "55", "60", "65", "82" }; return l >= CAD_55 && l <= CAD_RANKS ? n[l - CAD_55] : "5"; }
+static const char *cad_deg(uint32_t l) { static const char *const n[] = { "55", "60", "65", "82"
+        , "62 sin reducir", "67 sin reducir"
+        }; return l >= CAD_55 && l <= CAD_RANKS ? n[l - CAD_55] : "5"; }
 static void cad_drop(uint64_t t, uint32_t from, uint32_t to, const char *why)
 { char b[64]; const char *p[] = { cad_deg(from), " BAJA A ", cad_deg(to), " por ", why }; uint32_t n = 0; for (int i = 0; i < 5; i++) for (const char *q = p[i]; *q && n < 63; q++) b[n++] = *q; b[n] = 0; cad_say(t, b, to); }
 // Comparacion del envio repartido con el de golpes, en la misma partida: cambia cada 20 s durante los primeros CAD_ALT_US (config.txt: reparto=2).
@@ -598,6 +606,9 @@ static uint32_t fl_images(void); static void tv_tick(uint64_t t); static void tv
 static void cad_tick(uint64_t t)
 {
     static int prev = -1; static uint64_t chk, good, hold = 10000000; static uint64_t r0, fu0; static uint32_t g0, l0, a0, n0, i0, fn0, fk, want, cap = CAD_START, bad, slow, p0, fail5, drag, latn, downs, qhi, gtop = CAD_RANKS; static uint8_t falls[CAD_RANKS + 1]; static uint64_t fsum, latsum, fs7, la7, qat, moved, calm_at;
+#ifdef FARPOINT
+    static uint64_t fp_at; static uint32_t fp_n;      // cuando cayo al procesador porque la GPU llegaba tarde, y cuantas veces
+#endif
 #ifdef AC7
 #if defined PARTIDA && !defined FARPOINT
     tv_tick(t);
@@ -619,9 +630,23 @@ static void cad_tick(uint64_t t)
     if (cad_req != want) { want = cad_req; cap = want ? CAD_RANKS : CAD_START; hold = 10000000; cad_calm = CAD_CALM_US; downs = qhi = 0; cad_say(t, want ? "pide la Quest" : "automatico", want); good = t; chk = 0; bad = slow = fail5 = drag = 0; gtop = CAD_RANKS; for (int i = 0; i <= CAD_RANKS; i++) falls[i] = 0; }
     static uint32_t dwn; if (cad_down != dwn) { dwn = cad_down; calm_at = t; } if (!calm_at) calm_at = t;
     if (hs_since(t, calm_at) > CAD_FORGET_US) { calm_at = t; if (downs || fail5 || gtop < CAD_RANKS) cad_say(t, "media hora buena: se olvidan las bajadas", cad_level_now); gtop = CAD_RANKS; downs = fail5 = 0; hold = 10000000; cad_calm = CAD_CALM_US; for (int i = 0; i <= CAD_RANKS; i++) falls[i] = 0; }
-    bool gpu = gl_ready() && (cad_flags & CAD_F_GPU); uint32_t top = want ? want : CAD_AUTO; if (top > CAD_LEVELS && !gpu) top = CAD_LEVELS; if (top > gtop) top = gtop;      // gtop: dos caidas desde el mismo nivel por la red o por tiempo, y ese ya no se vuelve a probar
+    const uint32_t iq_p = iq_profile(), iq_top = iq_profs[iq_p].rank; static uint32_t iq_pw; static bool iq_back;      // iq_back: bajo solo para comparar; puede volver a los 10 s
+    if (iq_p != iq_pw) {      // otro perfil, elegido por quien juega: no hereda las esperas del anterior. Con 10 s limpios a 65 o mas se pone al momento; si no, se parte de 65 como mucho. Un nivel pedido a mano se respeta
+        const bool calm = cap >= CAD_AUTO && hs_since(t, good) > 10000000; iq_pw = iq_p; iq_back = false; cad_say(t, iq_profs[iq_p].name, iq_top); gtop = CAD_RANKS; downs = 0; cad_calm = CAD_CALM_US; good = moved = t; bad = slow = drag = latn = qhi = 0;
+        if (!want) { if (iq_p && calm) cap = iq_top; else if (cap > CAD_AUTO) cap = CAD_AUTO; }
+    }
+#define CAD_IQTOP iq_top
+#define CAD_IQON (iq_p != 0)
+#define CAD_CALM1 (iq_p && (!downs || iq_back) ? 10000000 : cad_calm)      // la primera subida al nivel del perfil, a los 10 s limpios; tras una caida, como siempre
+    bool gpu = gl_ready() && (cad_flags & CAD_F_GPU); uint32_t top = want ? want : CAD_IQTOP; if (top > CAD_LEVELS && !gpu) top = CAD_LEVELS; if (top > gtop) top = gtop;      // gtop: dos caidas desde el mismo nivel por la red o por tiempo, y ese ya no se vuelve a probar
 #ifdef AC7
     if (gpu && !want && !downs && cap < CAD_AUTO) { cap = CAD_AUTO; good = moved = t; bad = slow = 0; chk = 0; cad_say(t, "LA GPU YA LEE: directo a", cap); }      // v0.6: sin 10 s de prueba con el procesador
+#ifdef FARPOINT
+    // Farpoint, 30-12-2026: al cargar, la GPU va tarde unos segundos, se pasa al procesador y ahi se quedaba, borroso, porque el procesador tampoco llega y nunca hay 10 s limpios.
+    // Se vuelve a la GPU a los 10 s de la caida, vaya como vaya el procesador; si vuelve a caer, a los 20, 40 y 80 s. gtop sigue mandando: dos caidas desde un nivel y ese ya no se prueba.
+    if (cad_req != 0) fp_at = 0;
+    if (fp_at && gpu && !want && cap <= CAD_LEVELS && !gl_off() && cad_alive(t) && !cad_flat_on() && hs_since(t, fp_at) > 10000000ull << (fp_n < 4 ? fp_n - 1 : 3)) { fp_at = 0; cap = top < CAD_AUTO ? top : CAD_AUTO; good = moved = t; bad = slow = drag = latn = qhi = 0; chk = 0; cad_say(t, "la GPU otra vez, tras la carga", cap); }
+#endif
     if (gl_off() && !want && (cad_flags & CAD_F_GPU) && top > CAD_EASY) top = CAD_EASY;      // mientras se abre (1,5 s), algo ligero
 #endif
     if (fail5 >= 3 && top == CAD_LEVELS) top--;      // tres veces lento: esta consola no da para el 5, no se insiste
@@ -637,7 +662,7 @@ static void cad_tick(uint64_t t)
             // Si acaba de bajar por esto y la espera sigue igual, no era por nuestro peso: bajar mas no la quita. Solo si ha crecido (o por perdidas, abajo).
             static uint64_t qlast; static uint32_t qref; uint32_t lim = qlast && hs_since(t, qlast) < 25000000 ? qref + 10000 : CAD_QUEUE_US;
             qhi = cad_queue_us > lim ? qhi + 1 : 0;
-            if (qhi >= 3) { qlast = t; qref = cad_queue_us; uint32_t to = now - 1; cad_drop(t, now, to, "aviso de retraso"); cad_early++; if (now > CAD_AUTO) gtop = CAD_AUTO; CAD_DOWN(to); }
+            if (qhi >= 3) { qlast = t; qref = cad_queue_us; uint32_t to = now - 1; cad_drop(t, now, to, "aviso de retraso"); cad_early++; if (now > CAD_AUTO && !CAD_IQON) gtop = CAD_AUTO; CAD_DOWN(to); }
         } else qhi = 0;
     }
     if (!chk || hs_since(t, chk) > 2000000) {
@@ -664,26 +689,43 @@ static void cad_tick(uint64_t t)
         win = true; by0 = cad_bytes; sh0 = cad_shown; ns0 = cad_sent_fr;
         bool few = g + l <= 100;                                      // casi nada llega a la Quest: o no se envia (lecturas abandonadas) o se pierde todo
         if (chk && cad_alive(t) && g < 1u << 30 && (!few || n > 20)) {
-            bool up = now > CAD_LEVELS, b = few ? cad_sent_pk - p0 > 300 : l * (now > CAD_AUTO ? 50 : now == CAD_AUTO ? 20 : now > CAD_55 ? 12 : up ? 7 : 10) > g + l, s = n > 20 && a * 10 > n; if (now == CAD_LEVELS && n > 20 && (a * 20 > n || rm > CAD_TIGHT_US)) { s = true; slow = 1; }   // el 5 va justo: basta una ventana
+            bool up = now > CAD_LEVELS, b = few ? cad_sent_pk - p0 > 300 : l * (now > CAD_AUTO && !CAD_IQON ? 50 : now >= CAD_AUTO && CAD_IQON ? 20 : now == CAD_AUTO ? 20 : now > CAD_55 ? 12 : up ? 7 : 10) > g + l, s = n > 20 && a * 10 > n; if (now == CAD_LEVELS && n > 20 && (a * 20 > n || rm > CAD_TIGHT_US)) { s = true; slow = 1; }   // el 5 va justo: basta una ventana
             bad = b ? bad + (up && l * 4 > g + l ? 2 : 1) : 0; slow = s ? slow + 1 : 0;      // en los de la GPU, mas del 25 % en una ventana ya basta
             if (b || s || (up && (l * 33 > g + l || cad_queue_us > CAD_QUEUE_US))) good = t;      // para subir: menos del 3 % y sin cola
             if (up && !out && (bad >= 2 || slow >= 2)) out = bad >= 2 ? "VUELVE AL 5 por perdidas" : "VUELVE AL 5 por lecturas fuera de tiempo";
-            if (up && out && now > CAD_AUTO) { cad_say(t, drag ? "82 VUELVE A 65 por fotogramas" : latn >= 2 ? "82 VUELVE A 65 por retraso" : bad >= 2 ? "82 VUELVE A 65 por perdidas" : "82 VUELVE A 65 por lecturas fuera de tiempo", CAD_AUTO); gtop = CAD_AUTO; CAD_DOWN(CAD_AUTO); }
+            // Por fotogramas (o por el retraso que ellos traen) no se culpa al nivel sin mas: en Squadrons cada escena va a su ritmo, y comparar con otra anterior echaba el nivel del perfil a los 6 s (30-12-2026).
+            // Se baja a 65 y se mide alli la MISMA escena unos 6 s. Si a 65 va igual de lento, era la escena: se vuelve a los 10 s y no se pregunta en un minuto. Tres veces seguidas mas rapido a 65: era el nivel, y se deja.
+            static uint32_t iq_fm, iq_wn, iq_ws, iq_bad; static uint64_t iq_ok; static uint32_t iq_tp; if (iq_tp != iq_p) { iq_tp = iq_p; iq_fm = iq_bad = 0; iq_ok = 0; }
+            if (iq_p && !want && now > CAD_AUTO && bad < 2 && slow < 2 && (drag >= 3 || (latn >= 2 && fm > fs7 + 1000))) {
+                out = NULL; drag = latn = 0;
+                if (!iq_ok || hs_since(t, iq_ok) > 60000000) { iq_fm = fm; iq_wn = iq_ws = 0; iq_back = true; cap = CAD_AUTO; good = moved = t; bad = slow = 0; cad_say(t, "perfil: baja a 65 para comparar la misma escena", CAD_AUTO); }
+            } else if (now < CAD_AUTO) { iq_fm = 0; iq_back = false; }      // la red lo bajo mas: la comparacion ya no vale
+            else if (iq_fm && now == CAD_AUTO && fm && ln == now) {
+                if (iq_wn++) iq_ws += fm;      // la primera ventana aun lleva el cambio
+                if (iq_wn == 4) { uint32_t m = iq_ws / 3; bool lv = iq_fm > m + 1000; iq_bad = lv ? iq_bad + 1 : 0; iq_fm = 0; if (!lv) { iq_ok = t; if (fs7 < m) fs7 = m; }
+                    cad_say(t, !lv ? "perfil: era la escena, vuelve" : iq_bad < 3 ? "perfil: a 65 va mejor, se probara otra vez" : "perfil: era el nivel, se queda en 65", CAD_AUTO); if (iq_bad >= 3) { gtop = CAD_AUTO; iq_bad = 0; } }
+            }
+            if (up && out && now > CAD_AUTO) { cad_say(t, drag ? "82 VUELVE A 65 por fotogramas" : latn >= 2 ? "82 VUELVE A 65 por retraso" : bad >= 2 ? "82 VUELVE A 65 por perdidas" : "82 VUELVE A 65 por lecturas fuera de tiempo", CAD_AUTO); if (!CAD_IQON) gtop = CAD_AUTO; CAD_DOWN(CAD_AUTO); }
             // v1.37: por la red se baja un solo escalon (65, 60, 55) y no se sube hasta un rato largo limpio. Al 5 solo si la lectura llega tarde o si a 55 se pierde mas del 14 %.
             else if (up && out && now > CAD_55 && slow < 2) { cad_drop(t, now, now - 1, bad >= 2 ? "perdidas" : "retraso"); CAD_DOWN(now - 1); }
 #if defined AC7 && !defined FARPOINT
             // ac7-0.12: en este juego el procesador no llega ni al 5 (AC7_60: de 55 grados cayo al 2 y no volvio en 10 minutos). Con la GPU leyendo a tiempo, 55 aguanta las rachas del WiFi: solo se baja si dura (unos 8 s perdiendo mas del 25 %, o 16 s perdiendo menos).
             else if (up && out && gpu && slow < 2 && bad < 8) { static uint32_t said; if (bad < 4 && said++ < 40) cad_say(t, "racha mala: se queda en 55", CAD_55); good = t; latn = 0; }
 #endif
-            else if (up && out) { cad_say(t, out, CAD_LEVELS); cap = CAD_LEVELS; good = moved = t; downs++; if (slow >= 2 && ++falls[now] >= 2) gtop = now - 1; cad_down++; bad = slow = drag = latn = 0; if (hold < 80000000) hold *= 2; }
+            else if (up && out) { cad_say(t, out, CAD_LEVELS);
+#ifdef FARPOINT
+                if (slow >= 2) { if (hs_since(t, moved) > 60000000) falls[now] = fp_n = 0; fp_at = t; fp_n++; }      // tras un minuto bueno, es otra carga: no se suma a las anteriores
+#endif
+                cap = CAD_LEVELS; good = moved = t; downs++; if (slow >= 2 && ++falls[now] >= 2) gtop = now - 1; cad_down++; bad = slow = drag = latn = 0; if (hold < 80000000) hold *= 2; }
 #ifdef AC7
             else if (n > 20 && cad_ema > 25000 && a * 2 > n && now > CAD_EASY && now <= CAD_LEVELS) { cad_say(t, "BAJA: el procesador no llega", CAD_EASY); cap = CAD_EASY; cad_down++; bad = slow = 0; if (hold < 80000000) hold *= 2; }      // mas de la mitad sin acabar: no se baja de uno en uno, que son segundos sin imagen
 #endif
             else if ((bad >= 4 || slow >= 2) && now > 1) { cad_say(t, bad >= 4 ? "BAJA por perdidas" : "BAJA por lectura lenta", now - 1); if (slow && now == CAD_LEVELS) fail5++; cap = now - 1; cad_down++; bad = slow = 0; if (hold < 80000000) hold *= 2; }
-            else if (!b && !s && cap < top && hs_since(t, good) > (cap <= CAD_LEVELS ? gpu && (!downs || CAD_CPUPOOR) ? 10000000 : hold : cad_calm)) { cap = cap <= CAD_LEVELS && gpu && !downs ? CAD_AUTO : cap + 1;
+            else if (!b && !s && cap < top && hs_since(t, good) > (cap <= CAD_LEVELS ? gpu && (!downs || CAD_CPUPOOR) ? 10000000 : hold : CAD_CALM1)) { cap = cap <= CAD_LEVELS && gpu && !downs ? CAD_AUTO : cap + 1;
 #if defined AC7 && !defined FARPOINT
                 if (gpu && cap <= CAD_LEVELS) cap = CAD_55;      // si aun asi se bajo de la GPU, se vuelve directo a ella: los pasos de en medio son del procesador
 #endif
+                if (!want && cap > CAD_AUTO) cap = top;      // de 65 se pasa directo al nivel del perfil
                 moved = t; if (cap > top) cap = top; good = t; cad_say(t, "SUBE", cap); }      // v1.35: 65 grados es el nivel por defecto, sin pasar por los otros
         } else good = t;
         g0 = cad_got; l0 = cad_lost_pk; p0 = cad_sent_pk; a0 = cad_aborts; n0 = cad_sent_fr; i0 = cad_s[CAD_LEVELS].n; r0 = cad_s[CAD_LEVELS].read; fk = (uint32_t)k; if (k < MD_N) { fn0 = md_st[k].n; fu0 = md_st[k].us; } chk = t;
@@ -720,6 +762,7 @@ static bool cad_gone(uint64_t t) { return cad_rx_at && hs_since(t, cad_rx_at) > 
 static void cad_summary(void)
 {
     gl_summary();
+    iq_summary();
 #ifdef PARTIDA
 #if defined AC7 && !defined FARPOINT
     tv_summary();

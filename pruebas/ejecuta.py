@@ -42,15 +42,21 @@ def definiciones(t):
             elif isinstance(x, ast.Assign): no |= pone
         if len(no) == antes: return "\n".join(ast.unparse(x) for x in sale) + "\n"
 def pruebas():
-    if FP: return [("farpoint", [os.path.join(T, "test_farpoint.py"), D("hooksp90")])] + [(f"mano_izq_{k}", [os.path.join(T, "test_mano_izq.py"), D("hooksp90"), str(k)]) for k in range(1, 8)]
+    if FP:
+        c = lee(os.path.join(T, "test_farpoint.py")); a = "s.got += b[:4] == b'PQF1'"; assert c.count(a) == 1; c = c.replace(a, "s.got += b[:4] in (b'PQF1', b'PQI1')"); F = []      # la app comprime: su Quest simulada tambien cuenta esos paquetes
+        for k in ("una", "dos", "carga", "mano"): q = os.path.join(B, f"carga_{k}.py"); open(q, "w", encoding="utf-8").write(c[:c.index("\ns = Juego()")] + f"\nPARTE = {k!r}; FL = 4096 | 1 << 13\n" + lee(os.path.join(T, "test_farpoint_carga.py"))); F.append((f"carga_{k}", [q, D("hooksp90")]))
+        return F + [("farpoint", [os.path.join(T, "test_farpoint.py"), D("hooksp90")])] + [(f"mano_izq_{k}", [os.path.join(T, "test_mano_izq.py"), D("hooksp90"), str(k)]) for k in range(1, 8)]
     P = [] if AC7 else [("png", [os.path.join(T, "test_png.py")]), ("etc2", [os.path.join(T, "test_etc2.py"), D("etc2")]), ("gcn", [os.path.join(T, "test_gcn.py"), D("etc2"), os.path.join(R, "psvr_probe", "gpu", "etc2_gcn.s")]), ("mandos", [os.path.join(T, "test_mandos.py"), D("sp")])]
-    if not AC7: P += [(f"sonido_{k}", [os.path.join(T, "test_sonido.py"), D("sp"), str(k)]) for k in range(6)] + [("busca", [os.path.join(T, "test_busca.py")]), ("area", [os.path.join(T, "test_area.py"), D("sp"), TMP]), ("cuerpo", [os.path.join(T, "test_cuerpo.py"), D("sp")]), ("gcnui", [os.path.join(T, "test_gcnui.py"), D("etc2"), os.path.join(R, "psvr_probe", "gpu", "etc2ui_gcn.s")]), ("12h_sonido", [os.path.join(T, "test_12h_sonido.py"), D("sp")])]
+    if not AC7: P += [(f"sonido_{k}", [os.path.join(T, "test_sonido.py"), D("sp"), str(k)]) for k in range(6)] + [("busca", [os.path.join(T, "test_busca.py")]), ("area", [os.path.join(T, "test_area.py"), D("sp"), TMP]), ("cuerpo", [os.path.join(T, "test_cuerpo.py"), D("sp")]), ("centro", [os.path.join(T, "test_centro.py"), D("sp")]), ("gcnui", [os.path.join(T, "test_gcnui.py"), D("etc2"), os.path.join(R, "psvr_probe", "gpu", "etc2ui_gcn.s")]), ("12h_sonido", [os.path.join(T, "test_12h_sonido.py"), D("sp")])]
     # Estas comparten las definiciones de test_hooks.py (juego simulado) y se parten por sus marcas "=== PARTE".
     base = definiciones(lee(os.path.join(T, "test_hooks.py"))); cab = lee(os.path.join(T, "test_cadena.py")).split("# === PARTE")[0]; partes = lee(os.path.join(T, "test_partida.py" if AC7 else "test_partida_squadrons.py")).split("# === PARTE")[1:]
     comun = [p for p in partes if p.startswith(" 38")]; comun = comun[0].split("\nl_dir(); l_cpu()")[0].split("\n", 1)[1] if comun else ""      # definiciones de la parte 38 que piden otras
     for i, p in enumerate(partes):
         k = re.match(r"\s*(\w+)", p)[1]; q = os.path.join(B, f"partida_{k}.py"); open(q, "w", encoding="utf-8").write(base + cab + "#" + p.replace("#MAS38", comun) + '\nprint("PARTE CORRECTA:", ok)\n'); P.append((f"partida_{k}", [q, D("hooksp" if i in CORTOS else "hooksp90")]))
     if not AC7: q = os.path.join(B, "mover.py"); open(q, "w", encoding="utf-8").write(base + cab + lee(os.path.join(T, "test_mover.py")) + '\nprint("PARTE CORRECTA:", ok)\n'); P.append(("mover", [q, D("hooksp90")]))
+    if not AC7:
+        s = lee(os.path.join(B, "partida_16.py")); assert "; g_img()" in s
+        for k in ("fijo", "auto", "red"): q = os.path.join(B, f"comprimido_{k}.py"); open(q, "w", encoding="utf-8").write(s[:s.rindex("; g_img()")] + f"\nPARTE = {k!r}\n" + lee(os.path.join(T, "test_comprimido.py"))); P.append((f"comprimido_{k}", [q, D("hooksp90")]))
     return P
 def corre(p):
     n, a = p; t = time.time(); e = dict(os.environ, TMP=TMP, TEMP=TMP, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", TFXR_DLL=B, TFXR_JUEGO="farpoint" if FP else "ac7" if AC7 else "squadrons", PYTHONPATH=os.pathsep.join([os.path.join(R, "scripts"), os.path.join(R, "pruebas"), T]))

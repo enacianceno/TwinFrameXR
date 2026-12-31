@@ -20,6 +20,17 @@ static void q_hand(const float *ref, const float *head, const float *q, const fl
     const float i[4] = { -ref[0], -ref[1], -ref[2], ref[3] }, d[4] = { p[0] - head[0], p[1] - head[1], p[2] - head[2], 0 }; float a[4], b[4];
     q_mul(i, q, oq); q_mul(i, d, a); q_mul(a, ref, b); for (int k = 0; k < 3; k++) rel[k] = b[k];
 }
+// v1.50: un solo frente para todo, el de donde se miraba al abrir la app. Los paneles y los juegos salen ahi, se mire a donde se mire.
+// Un juego puede tomar como frente propio el lado al que mira la cabeza cuando arranca o carga: mientras no hay imagen de VR (1 s) y hasta medio segundo despues, se le ensena la cabeza mirando a nuestro frente.
+struct Front {
+    static constexpr uint64_t QUIET = 1000000, AFTER = 500000; bool set = false, held = true; uint64_t off = 0, from = 0;
+    bool first(Center &c, const float *hq) { if (set) return false; c.here(hq); return set = true; }
+    bool hold(bool vr, uint64_t t)      // vr: se esta viendo una imagen de VR, no la pantalla de carga ni la TV
+    {
+        if (!vr) { from = 0; if (!off) off = t; if (t - off >= QUIET) held = true; return held; }
+        off = 0; if (!from) from = t; if (t - from >= AFTER) held = false; return held;
+    }
+};
 // Desplazamiento de la cabeza (v1.38): metros desde donde se centro, girados al frente del juego y adelantados al momento en que se vera la imagen.
 // La Quest no puede corregir despues el desplazamiento como hace con el giro (no conoce las distancias), asi que aqui solo ayuda adelantarlo un poco.
 struct Body {
@@ -52,6 +63,14 @@ struct Safe {
     float ref[4] = {}, at[3] = {}; uint64_t when = 0, since = 0; bool was = false, done = false;
     void mark(const Center &c, const Body &b, uint64_t t, bool dark)      // justo antes de centrar desde el menu
     { when = 0; if (dark || !b.set) return; for (int i = 0; i < 4; i++) ref[i] = c.ref[i]; for (int i = 0; i < 3; i++) at[i] = b.at[i]; when = t; }
+    // El boton Meta mueve el frente de la Quest: el centro de antes se guarda visto desde el nuevo. q, p: el origen nuevo visto desde el de antes.
+    void move(const float *q, const float *p)
+    {
+        if (!when) return;
+        const float i[4] = { -q[0], -q[1], -q[2], q[3] }, d[4] = { at[0] - p[0], at[1] - p[1], at[2] - p[2], 0 }; float a[4], b[4];
+        q_mul(i, d, a); q_mul(a, q, b); for (int k = 0; k < 3; k++) at[k] = b[k];
+        q_mul(i, ref, a); q_side(a, ref);
+    }
     void drop() { when = 0; }                                             // la Quest movio su propio frente: el centro de antes ya no sirve
     // dark: lo que se ve es la pantalla de carga. w: sitio de la cabeza en la sala. 0 nada, 1 se ha vuelto al centro de antes, 2 se ha centrado el sitio
     int step(Center &c, Body &b, const float *w, bool ok, bool dark, uint64_t t)

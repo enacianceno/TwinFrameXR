@@ -17,12 +17,14 @@
 #define GL_CODE   0x10000u
 #define GL_CODE2  0x18000u           // el programa de dos capas
 #define GL_OUT    0x20000u
-#define GL_OUTSZ  0x70000u           // por ojo: centro (240 bloques de paso, 176 filas) y vista completa
-#define GL_OUTER  0x54000u
-#define GL_GUARD  0x6F000u           // aqui no debe escribir nadie
+#define GL_OUTSZ  0x80000u           // el centro sin reducir ocupa mas: 288 bloques de paso, 160 filas
+#define GL_OUTER  0x60000u
+#define GL_GUARD  0x7F000u
 #define GL_MEM    (GL_OUT + 4 * GL_OUTSZ)
 #define GL_SEND_US 21000ull
+#ifndef GL_DONE_US
 #define GL_DONE_US 24500ull
+#endif
 #ifdef AC7
 #define GL_NEXT_US 1000ull           // AC7: cada orden tarda 0,6 ms; el ojo derecho sale en cuanto acaba el izquierdo, antes de que el juego reuse la imagen
 #else
@@ -282,6 +284,7 @@ static void gl_look(uint32_t i, uint32_t many)
     if (gl_ck >= 32 && gl_ckbad * 4 > gl_ck) gl_kill(6);
 }
 // Hilos de lectura: recoge lo que dejo la GPU, lo ordena por paquetes y lo envia repartido (o de 16 en 16 cada 0,6 ms si gl_spread es 0), sin retener a ningun hilo. true: ha hecho algo.
+#define GL_IQ(s, e) iq_ey[(s) - cad_sl][e].on
 static bool gl_work(void)
 {
     static uint32_t pos, end, from0, even; static uint64_t last, begin;      // end 0: media imagen nueva
@@ -301,11 +304,15 @@ static bool gl_work(void)
             else {
                 for (uint32_t r = 0; r < g->nrows; r++) { const cad_row *q = &g->row[r]; if (q->eye != e) continue; const uint64_t *from = q->zone ? o + q->y * (g->vw / 4u) : o + GL_OUTER / 8 + q->y * (g->z[0].nx / 4u) + q->b0; 
                     for (uint32_t k = 0; k < q->n; k++) s->blk[q->base + k] = from[k]; }
-                s->h.read_us = gl_q[i].us; pos = e ? g->half / CAD_BLKS : 0; end = e ? cad_count(g) : g->half / CAD_BLKS; from0 = pos; begin = hs.now_us(); even = gl_spread; due = even ? pos + 1 : end;
+                s->h.read_us = gl_q[i].us; pos = e ? g->half / CAD_BLKS : 0; end = e ? cad_count(g) : g->half / CAD_BLKS;
+                iq_build(s, e); if (GL_IQ(s, e)) { pos = 0; end = iq_total(s, e); }
+                from0 = pos; begin = hs.now_us(); even = gl_spread; due = even ? pos + 1 : end;
             }
         }
         if (!fin) {
-            uint32_t to = pos + 16 < due ? pos + 16 : due; last = hs.now_us(); cad_ship(s, pos, to, 32, 0); pos = to;
+            uint32_t to = pos + 16 < due ? pos + 16 : due; last = hs.now_us();
+            if (GL_IQ(s, e)) iq_ship(s, e, pos, to); else
+            cad_ship(s, pos, to, 32, 0); pos = to;
             if (pos >= end) {
                 uint32_t us = (uint32_t)hs_since(hs.now_us(), gl_q[i].t0); fin = true;
                 if (e) { c->n++; c->read += gl_q[i].us; if (gl_q[i].us > c->max) c->max = gl_q[i].us; c->age += us; md_put(EV_CADR, g->level, gl_q[i].us); md_put(EV_CADS, s->h.headseq, us); cad_sent_fr++; }

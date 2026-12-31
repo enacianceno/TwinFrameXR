@@ -112,6 +112,8 @@ struct Gallery {
         const float dz = -s * r.d[0] + c * r.d[2], oz = -s * px + c * pz; if (dz > -1e-4f || oz <= 0) return -1; const float t = -oz / dz;
         xy[0] = c * (px + r.d[0] * t) + s * (pz + r.d[2] * t); xy[1] = py + r.d[1] * t; return t;
     }
+    // Donde toca el rayo lo que se ve: lo apuntado se adelanta (0,10 m las portadas, 0,06 los botones, segun pop) y el punto tiene que ir por el rayo hasta ahi, no recto hacia el centro. up: cuanto se ha adelantado. Devuelve la distancia, o -1.
+    float tip(const Ray &r, float *xy, float *up) const { *up = (r.hit >= n ? .06f : .10f) * pop[r.hit]; Ray s = r; const float a = ang(r.hit); s.o[0] += *up * sinf(a); s.o[2] -= *up * cosf(a); return cut(r.hit, s, xy); }
     void set_hand(int h, bool on, const float *hq, const float *hp, bool trig)
     {
         Ray &r = ray[h]; r.on = on; r.trig = trig; r.hit = -1; r.len = 1.2f; if (!on) return;
