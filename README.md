@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" alt="TwinFrameXR" width="560"></p>
+<p align="center"><img src="docs/portada.jpg" alt="Una persona en su sofá con unas Meta Quest, y los nombres TwinFrameXR y GoldHEN como letreros luminosos" width="100%"><br><sub>Funciona con GoldHEN. Proyecto independiente, sin afiliación.</sub></p>
 
 # TwinFrameXR
 

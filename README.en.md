@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" alt="TwinFrameXR" width="560"></p>
+<p align="center"><img src="docs/portada.jpg" alt="A person on a sofa wearing a Meta Quest, with TwinFrameXR and GoldHEN as glowing signs" width="100%"><br><sub>Works with GoldHEN. Independent project, not affiliated.</sub></p>
 
 # TwinFrameXR
 

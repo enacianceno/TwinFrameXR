@@ -98,4 +98,5 @@ ip.txt
 *.jpg
 *.jpeg
 !/docs/logo.png
+!/docs/portada.jpg
 !/lanzador/sce_sys/icon0.png
