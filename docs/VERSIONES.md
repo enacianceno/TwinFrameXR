@@ -87,6 +87,19 @@ Lleva los tres plugins nuevos y la app de la Quest 1.50. La app de la PS4 sigue 
 
 **La PS4 estaba conectada por cable a la red de casa** y la Quest por WiFi. En las medidas anteriores la PS4 iba por WiFi, así que la mejora en paquetes perdidos no se debe solo a la compresión. Hubo algún corte breve de sonido. La partida de Farpoint es anterior al arreglo de la carga, que se probó después en una partida corta.
 
+## v1.3 (01-01-2027)
+
+Solo cambia la app de la Quest, que pasa a la 1.51. Los plugins y la app de la PS4 son los mismos archivos que en la 1.2.
+
+- **Cortes de sonido de varios segundos, arreglados.** A veces el juego deja de dar sonido un momento y luego sigue, con retraso. La app intentaba recuperarlo poco a poco y el sonido se entrecortaba durante segundos. Ahora hace un solo silencio, de lo que dure el hueco, y sigue.
+
+| El juego deja de dar sonido | 55 ms | 210 ms | 255 ms |
+|---|---|---|---|
+| Silencio con la 1.2, en el PC | 0,2 a 1,5 s | 3,2 s | 3,2 s |
+| Silencio con la 1.3, en el PC | 0,1 s | 0,2 s | 0,2 s |
+
+En una partida de Farpoint de 16 minutos pasó dos veces, y las dos quedaron en un silencio de unos 0,3 segundos. En Squadrons y Ace Combat 7 este arreglo solo se ha probado en el PC. No se sabe por qué se para el sonido del juego. Los cortes por mal WiFi siguen siendo posibles.
+
 ## Diferencias con el código que se probó
 
 Se ha comprobado compilando cada versión desde este repositorio:
@@ -97,6 +110,7 @@ Se ha comprobado compilando cada versión desde este repositorio:
 
 - **v1.1:** los tres plugins son idénticos, byte a byte, a los instalados. La app de la Quest tiene el mismo contenido y cambia la firma. El programa de la app de la PS4 es idéntico.
 - **v1.2:** los tres plugins son idénticos, byte a byte, a los instalados. La app de la Quest tiene el mismo contenido y cambia la firma. La app de la PS4 es el mismo archivo que en la 1.1.
+- **v1.3:** el programa de la app de la Quest es idéntico, byte a byte, al que se probó; cambian el número de versión y la firma.
 
 Lo que sí se cambió, sin efecto en los compilados:
 

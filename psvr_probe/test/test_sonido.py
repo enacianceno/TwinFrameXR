@@ -1,5 +1,5 @@
 # TwinFrameXR. Copyright (C) 2026 OneLunchMan. SPDX-License-Identifier: GPL-3.0-only
-# Sonido en el PC. Uso: python test_sonido.py sp.dll [parte 0-5]   (receptor de la Quest y recentrado)
+# Sonido en el PC. Uso: python test_sonido.py sp.dll [parte 0-6]   (receptor de la Quest y recentrado)
 import ctypes as C, math, random, struct, sys, heapq, numpy as np
 d = C.CDLL(sys.argv[1]); d.p_put.argtypes = [C.c_char_p, C.c_int32, C.c_int64]; d.p_image.argtypes = [C.c_uint64, C.c_int64]; d.p_get.argtypes = [C.c_void_p, C.c_int, C.c_int64]; d.p_v.restype = C.c_double; ok = 0
 for f in (d.c_here,): f.argtypes = [C.c_void_p]
@@ -10,11 +10,12 @@ def check(n, c, t=""):
     ok += 1; print("bien ", n)
 F = 440.0
 def tono(p): x = (12000 * np.sin(2 * np.pi * F * p / 48000)).astype(np.int16); return np.stack([x, x // 2], 1).tobytes()
-def corre(seg=20, loss=0.0, dos=True, ms=4, jit=4, ppm=0, vid=75000, burst=None, corte=None, salto=None, seed=1, blk=256):
+def corre(seg=20, loss=0.0, dos=True, ms=4, jit=4, ppm=0, vid=75000, burst=None, corte=None, salto=None, seed=1, blk=256, atraso=None):
     """PS4 con su reloj (ppm de diferencia) -> red -> Quest. Devuelve lo que suena y el desfase con la imagen."""
     d.p_new(); r = random.Random(seed); q = []; k = 0; pos = 0; t0 = 5_000_000; off = 123_456_789; out = []; dl = []; nxt = t0; ni = t0; na = t0 + 3000; t = t0; base = 0
     while t < t0 + seg * 1e6:
         if t >= nxt:                                   # el juego entrega un bloque; sale cada trozo y su copia 3 trozos despues
+            if atraso and (nxt - t0) / 1e6 >= atraso[0]: nxt += atraso[1] * 1000; atraso = None
             for _ in range(blk // 256):
                 if salto and pos == salto[0]: base = salto[1]
                 for c in ((pos, pos - 768) if dos else (pos,)):
@@ -64,4 +65,9 @@ if P in (-1, 5):
     d.c_here(yp(70, 10)); d.c_send(2, yp(70, 10), g); check("al centrar mirando a 70 grados, ese lado es el frente y la inclinacion no cambia", dif(g, yp(0, 10)) < .1, dif(g, yp(0, 10)))
     d.c_got(1, 1, yp(70, 10), w); a = dif(w, yp(70, 10)); d.c_got(2, 1, g, w); check("la imagen pedida antes y la de despues se colocan donde se miraba", a < .1 and dif(w, yp(70, 10)) < .1, (a, dif(w, yp(70, 10))))
     d.c_zero(); d.c_send(3, yp(-30, 5), g); check("el boton de la Quest vuelve al frente propio", dif(g, yp(-30, 5)) < .1)
+if P in (-1, 6):
+    # El juego deja de dar sonido unos ms y sigue despues, atrasado (visto en Farpoint: 55, 210 y 255 ms). Antes la app pasaba de 1 a 8 s entrando y saliendo.
+    for h, k in ((55, {}), (90, {}), (150, {}), (210, dict(jit=15)), (255, dict(loss=.02)), (70, dict(blk=1024))):
+        o, dl = corre(seg=14, vid=73000, atraso=(6, h), seed=3, **k); x = np.abs(o[6 * 48000:, 0]); x = x[:len(x) // 120 * 120].reshape(-1, 120).max(1); m = np.where(x < .33)[0]; s = (len(m) if 'loss' in k else m[-1] - m[0] + 1) / 400 if len(m) else 0      # con perdidas hay ademas huecos sueltos de 8 ms: se suma el silencio
+        check(f"el juego se para {h} ms {k or ''}: un solo silencio, como mucho 120 ms mas largo, y sigue con la imagen", s < h / 1000 + .12 and clic(o) < .02 and abs(dl[-1] - h * 1000 - 73000) < 6000, (s, clic(o), dl[-1] - h * 1000))
 print("PARTE CORRECTA:", ok)

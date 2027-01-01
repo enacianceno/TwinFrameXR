@@ -23,7 +23,7 @@ En la PS4: **Ajustes → Gestión de datos guardados de la aplicación**, y cóp
 
 ## 3. Descarga y descomprime
 
-Baja `TwinFrameXR-v1.2.zip` de [Descargas](https://github.com/enacianceno/TwinFrameXR/releases/latest) y descomprímelo. Dentro hay:
+Baja `TwinFrameXR-v1.3.zip` de [Descargas](https://github.com/enacianceno/TwinFrameXR/releases/latest) y descomprímelo. Dentro hay:
 
 | Archivo | Para qué |
 |---|---|
